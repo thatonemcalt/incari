@@ -1,0 +1,44 @@
+{
+ "format": 2,
+ "id": "4585d80822722abe2dc7c475770e089d8ab40a1e93ef2e88d9c37276a9d378f2",
+ "game": "26.3",
+ "release": true,
+ "fast": {
+  "runtime": "incari.wasm-runtime.js",
+  "module": "incari-fast.wasm"
+ },
+ "programs": {
+  "mesher": {
+   "runtime": "mesher.wasm-runtime.js",
+   "module": "mesher.wasm"
+  }
+ },
+ "pack": "incari.pack",
+ "files": [
+  {
+   "path": "incari.wasm-runtime.js",
+   "size": 18389,
+   "sha256": "d81c1f2df55a6bf5a2806346907000a06743542db279d80e49ceea6f87ef7406"
+  },
+  {
+   "path": "incari-fast.wasm",
+   "size": 38084571,
+   "sha256": "0e67e2d4e34385988d3583e1c265f7512baa4196c480e0f904471a866f7c0a6f"
+  },
+  {
+   "path": "mesher.wasm",
+   "size": 66649,
+   "sha256": "e1268df349648d408ed4c0837acf58a2cdc543d17f9e8de46af6a76664820987"
+  },
+  {
+   "path": "mesher.wasm-runtime.js",
+   "size": 18389,
+   "sha256": "d81c1f2df55a6bf5a2806346907000a06743542db279d80e49ceea6f87ef7406"
+  },
+  {
+   "path": "incari.pack",
+   "size": 3590681,
+   "sha256": "bec68264fc93e377cf55291ba3614584995e18b2294946c560906137d2e16f3d"
+  }
+ ]
+}

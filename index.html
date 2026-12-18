@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Incari</title>
+  <link rel="icon" href="minecraft.svg">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@900&display=block">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400..700&display=swap">
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 14px system-ui, sans-serif; }
+    #incari-canvas { display: block; width: 100vw; height: 100vh; outline: none; }
+    #incari-loader { position: fixed; inset: 0; z-index: 10; display: flex; overflow: auto; background: #000; color: #fff; font: 500 17px/1.5 "Space Grotesk", Arial, sans-serif; text-align: center; transition: opacity 280ms cubic-bezier(0.23, 1, 0.32, 1); }
+    #incari-loader.leaving { opacity: 0; pointer-events: none; }
+    #incari-loader.gone { display: none; }
+    #incari-loader ::selection { background: #fff; color: #000; }
+    .stack { box-sizing: border-box; display: flex; flex-direction: column; align-items: center; margin: auto; width: 100%; padding: 24px 16px calc(24px + 4vh); }
+    .brand { padding: 0 4px; font-family: "Unbounded", Arial, sans-serif; font-weight: 900; font-size: clamp(44px, 14vw, 76px); line-height: 1.15; letter-spacing: -0.03em; background: linear-gradient(#fff 30%, #8d8d8d); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+    #incari-identity { width: min(340px, 82vw); margin-top: 28px; }
+    #incari-identity label { display: block; margin-bottom: 9px; font-size: 15px; color: #ccc; text-align: left; }
+    #incari-username { box-sizing: border-box; width: 100%; padding: 14px 16px; border: 1px solid #555; border-radius: 10px; background: #151515; color: white; font: inherit; outline: none; }
+    #incari-username:focus { border-color: white; }
+    #incari-play { width: 100%; margin-top: 12px; padding: 14px; border: 0; border-radius: 10px; background: white; color: black; font: 700 17px inherit; cursor: pointer; }
+    #incari-username-error { min-height: 1.5em; margin-top: 8px; color: #ff7777; font-size: 13px; }
+    #incari-track { width: min(340px, 74vw); height: 6px; margin-top: 28px; overflow: hidden; border-radius: 3px; background: #2b2b2b; }
+    #incari-bar { width: 0; height: 100%; border-radius: 3px; background: #fff; transition: width 160ms linear; }
+    #incari-bar.indeterminate { width: 40% !important; animation: slide 1.1s cubic-bezier(0.77, 0, 0.175, 1) infinite; }
+    @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+    #incari-status { margin-top: 20px; font-size: 18px; font-weight: 600; }
+    #incari-detail { min-height: 1.5em; max-width: 560px; margin-top: 2px; font-size: 16px; color: #b0b0b0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    #incari-loader.failed #incari-track { display: none; }
+    #incari-loader.failed #incari-status { margin-top: 32px; }
+    #incari-track[hidden], #incari-choose[hidden], .incari-pick[hidden] { display: none; }
+    #incari-choose { display: flex; flex-direction: column; gap: 10px; width: min(480px, 100%); margin-top: 16px; }
+    .incari-pick { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; text-align: left; font: inherit; color: #fff; background: #0f0f0f; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 12px; cursor: pointer; transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), border-color 140ms ease; }
+    .incari-pick:active:not(:disabled) { transform: scale(0.98); }
+    .incari-pick:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+    .incari-pick:disabled { cursor: not-allowed; opacity: 0.55; }
+    @media (hover: hover) and (pointer: fine) { .incari-pick:hover:not(:disabled) { border-color: #fff; } }
+    .incari-pick-title { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 700; }
+    .incari-badge { padding: 1px 8px; border-radius: 10px; font-size: 13px; font-weight: 700; color: #000; background: #fff; }
+    .incari-badge.quiet { color: #fff; background: rgba(255, 255, 255, 0.14); }
+    .incari-pick-text { font-size: 16px; font-weight: 400; color: #b0b0b0; }
+    .incari-pick-why { font-size: 16px; color: #fff; }
+    .incari-pick-why:empty { display: none; }
+    .incari-pick-hint { margin: 2px 0 0; font-size: 16px; color: #b0b0b0; }
+    @keyframes pulse { 50% { opacity: 0.4; } }
+    @media (prefers-reduced-motion: reduce) {
+      #incari-bar.indeterminate { width: 100% !important; animation: pulse 1.4s ease-in-out infinite; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="incari-canvas"></canvas>
+  <div id="incari-loader" role="status" aria-live="polite">
+    <div class="stack">
+      <div class="brand">Incari</div>
+
+      <div id="incari-identity">
+        <label for="incari-username">Minecraft username</label>
+        <input id="incari-username" maxlength="16" autocomplete="nickname"
+               spellcheck="false" placeholder="Enter your username">
+        <button id="incari-play" type="button">Play</button>
+        <div id="incari-username-error"></div>
+      </div>
+      <div id="incari-track" hidden><div id="incari-bar"></div></div>
+      <div id="incari-status">Loading</div>
+      <div id="incari-detail"></div>
+      <div id="incari-choose" role="group" aria-labelledby="incari-status" hidden>
+        <button id="incari-pick-fast" class="incari-pick" type="button" aria-describedby="incari-why-fast">
+          <span class="incari-pick-title">Fast <span class="incari-badge">Recommended</span></span>
+          <span class="incari-pick-text">Higher frame rates, a smaller download and faster loading. Needs a recent browser.</span>
+          <span class="incari-pick-why" id="incari-why-fast"></span>
+        </button>
+        <button id="incari-pick-compatible" class="incari-pick" type="button" aria-describedby="incari-why-compatible">
+          <span class="incari-pick-title">Compatible <span class="incari-badge quiet">For older browsers</span></span>
+          <span class="incari-pick-text">Works in Safari and older versions of Chrome and Firefox, but runs slower.</span>
+          <span class="incari-pick-why" id="incari-why-compatible"></span>
+        </button>
+        <button id="incari-pick-rust" class="incari-pick" type="button" aria-describedby="incari-why-rust" hidden>
+          <span class="incari-pick-title">Rust <span class="incari-badge quiet">Experimental</span></span>
+          <span class="incari-pick-text">The game rewritten in Rust, drawn with WebGPU. Some things may not work.</span>
+          <span class="incari-pick-why" id="incari-why-rust"></span>
+        </button>
+        <p class="incari-pick-hint">Choose Compatible only if Fast won't start in your browser.</p>
+      </div>
+    </div>
+  </div>
+  <noscript>The game needs JavaScript.</noscript>
+  <script>
+    (() => {
+      const screen = document.getElementById("incari-loader");
+      let timer = 0;
+      const settle = () => {
+        clearTimeout(timer);
+        screen.classList.remove("leaving", "gone");
+        if (!screen.hidden) return;
+        const since = performance.now();
+        const wait = () => {
+          const frames = window.__incariFrames;
+          if (!frames || frames.marks.models || performance.now() - since > 20000) {
+            screen.classList.add("leaving");
+            timer = setTimeout(() => screen.classList.add("gone"), 300);
+            return;
+          }
+          timer = setTimeout(wait, 100);
+        };
+        wait();
+      };
+      new MutationObserver(settle).observe(screen, { attributes: true, attributeFilter: ["hidden"] });
+    })();
+  </script>
+  <script type="module" src="boot.js"></script>
+</body>
+</html>
