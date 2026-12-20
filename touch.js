@@ -49,31 +49,71 @@
   view.id = "incari-touch-ui";
   view.setAttribute("aria-hidden", "true");
   view.style.cssText =
-    "position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:5;display:none;";
+    "position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:5;display:none;";
   document.body.insertBefore(view, document.body.firstChild);
   var ctx = view.getContext("2d");
 
   canvas.style.touchAction = "none";
   canvas.style.webkitTapHighlightColor = "transparent";
 
+  // Reads the safe-area insets (notch, rounded corners, home indicator) from CSS env().
+  var probe = document.createElement("div");
+  probe.setAttribute("aria-hidden", "true");
+  probe.style.cssText =
+    "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;" +
+    "padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);";
+  document.body.appendChild(probe);
+
+  function num(v) {
+    v = parseFloat(v);
+    return isFinite(v) ? v : 0;
+  }
+
+  function safeInsets() {
+    var cs = null;
+    try {
+      cs = window.getComputedStyle(probe);
+    } catch (e) {}
+    if (!cs) return { t: 0, r: 0, b: 0, l: 0 };
+    return { t: num(cs.paddingTop), r: num(cs.paddingRight), b: num(cs.paddingBottom), l: num(cs.paddingLeft) };
+  }
+
+  // Layout is anchored to the part of the screen the player can really see: the visual viewport
+  // (which shrinks when browser bars or the keyboard show), minus the safe-area insets and a
+  // small edge margin. Everything is placed relative to those edges and kept fully inside.
   function layout() {
-    var w = window.innerWidth || 844;
-    var h = window.innerHeight || 390;
-    var s = Math.max(0.8, Math.min(1.1, Math.min(w / 760, h / 360)));
+    var vv = window.visualViewport;
+    var vw = vv && vv.width ? vv.width : window.innerWidth || 844;
+    var vh = vv && vv.height ? vv.height : window.innerHeight || 390;
+    var ox = vv && typeof vv.offsetLeft === "number" ? vv.offsetLeft : 0;
+    var oy = vv && typeof vv.offsetTop === "number" ? vv.offsetTop : 0;
+    var safe = safeInsets();
+    var sl = Math.min(Math.max(0, safe.l), vw * 0.2), sr = Math.min(Math.max(0, safe.r), vw * 0.2);
+    var st = Math.min(Math.max(0, safe.t), vh * 0.2), sb = Math.min(Math.max(0, safe.b), vh * 0.2);
+    var m = 8;
+    var x0 = sl + m, x1 = vw - sr - m, y0 = st + m, y1 = vh - sb - m;
+    var uw = Math.max(120, x1 - x0), uh = Math.max(100, y1 - y0);
+    var s = Math.max(0.7, Math.min(1.1, Math.min(uw / 764, uh / 346)));
+    var smallR = 27 * s;
+    var jump = { x: x1 - 16 - 38 * s, y: y1 - 16 - 38 * s, r: 38 * s };
+    var colR = jump.x - 100 * s;
+    var colL = jump.x - 184 * s;
+    var rowB = y1 - 16 - smallR;
+    var rowT = rowB - 67 * s;
     return {
-      w: w,
-      h: h,
-      s: s,
-      joy: { x: 28 + 68 * s, y: h - 26 - 74 * s, r: 56 * s, knob: 23 * s, reach: 42 * s },
-      jump: { x: w - 28 - 64 * s, y: h - 34 - 74 * s, r: 38 * s },
-      sneak: { x: w - 28 - 156 * s, y: h - 18 - 36 * s, r: 27 * s },
-      sprint: { x: w - 28 - 156 * s, y: h - 18 - 98 * s, r: 27 * s },
-      inv: { x: w - 28 - 234 * s, y: h - 18 - 36 * s, r: 27 * s },
-      chat: { x: w - 28 - 234 * s, y: h - 18 - 98 * s, r: 27 * s },
-      esc: { x: w - 26 - 28 * s, y: 18 + 28 * s, r: 25 * s },
+      w: vw, h: vh, vw: vw, vh: vh, ox: ox, oy: oy, s: s,
+      safe: { l: sl, r: sr, t: st, b: sb },
+      joy: { x: x0 + 16 + 56 * s, y: y1 - 16 - 56 * s, r: 56 * s, knob: 23 * s, reach: 42 * s },
+      jump: jump,
+      sneak: { x: colR, y: rowB, r: smallR },
+      sprint: { x: colR, y: rowT, r: smallR },
+      inv: { x: colL, y: rowB, r: smallR },
+      chat: { x: colL, y: rowT, r: smallR },
+      esc: { x: x1 - 14 - 25 * s, y: y0 + 14 + 25 * s, r: 25 * s },
     };
   }
   var L = layout();
+  state.layout = L;
 
   // ---- drawing --------------------------------------------------------------
   var C = {
@@ -189,14 +229,20 @@
   function draw() {
     state.dirty = false;
     var dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
-    var W = Math.max(1, Math.round(L.w * dpr));
-    var H = Math.max(1, Math.round(L.h * dpr));
+    var W = Math.max(1, Math.round(L.vw * dpr));
+    var H = Math.max(1, Math.round(L.vh * dpr));
     if (view.width !== W || view.height !== H) {
       view.width = W;
       view.height = H;
     }
+    // The overlay covers exactly the visible part of the screen (visual viewport), and the
+    // drawing transform maps layout units 1:1 to CSS pixels there, so taps line up with drawing.
+    view.style.left = L.ox + "px";
+    view.style.top = L.oy + "px";
+    view.style.width = L.vw + "px";
+    view.style.height = L.vh + "px";
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, L.w, L.h);
+    ctx.clearRect(0, 0, L.vw, L.vh);
     if (!state.active) {
       view.style.display = "none";
       return;
@@ -205,16 +251,15 @@
     var s = L.s;
     if (state.playing) {
       drawJoystick();
-      var t = state.touches;
-      bevelButton(L.jump, L.jump.r, "JUMP", { down: state.jump, size: 11 * s });
-      bevelButton(L.sneak, L.sneak.r, "SNEAK", { on: state.sneak, size: 9.5 * s });
-      bevelButton(L.sprint, L.sprint.r, "SPRINT", { on: state.sprint, size: 9 * s });
-      bevelButton(L.inv, L.inv.r, "INV", { down: !!state.pressAt.inv, size: 10 * s });
-      bevelButton(L.chat, L.chat.r, "CHAT", { down: !!state.pressAt.chat, size: 10 * s });
-      bevelButton(L.esc, L.esc.r, "ESC", { down: !!state.pressAt.esc, size: 9.5 * s });
+      bevelButton(L.jump, L.jump.r, "JUMP", { down: state.jump, size: Math.max(9, 11 * s) });
+      bevelButton(L.sneak, L.sneak.r, "SNEAK", { on: state.sneak, size: Math.max(8, 9.5 * s) });
+      bevelButton(L.sprint, L.sprint.r, "SPRINT", { on: state.sprint, size: Math.max(7.5, 9 * s) });
+      bevelButton(L.inv, L.inv.r, "INV", { down: !!state.pressAt.inv, size: Math.max(8, 10 * s) });
+      bevelButton(L.chat, L.chat.r, "CHAT", { down: !!state.pressAt.chat, size: Math.max(8, 10 * s) });
+      bevelButton(L.esc, L.esc.r, "ESC", { down: !!state.pressAt.esc, size: Math.max(8, 9.5 * s) });
     } else {
       // In menus only the Esc / back button stays, clear of the module menu and corner button.
-      bevelButton(L.esc, L.esc.r, "ESC", { down: !!state.pressAt.esc, size: 9.5 * s });
+      bevelButton(L.esc, L.esc.r, "ESC", { down: !!state.pressAt.esc, size: Math.max(8, 9.5 * s) });
     }
   }
 
@@ -471,7 +516,8 @@
   }
 
   function uiMove(x, y, dx, dy) {
-    sink("move", "", "", x, y, dx, dy, 0, flags());
+    // Game "move" events use client coordinates (relative to the canvas at the page origin).
+    sink("move", "", "", x + L.ox, y + L.oy, dx, dy, 0, flags());
   }
 
   function onStart(e) {
@@ -481,8 +527,8 @@
     if (canvas.__incariTextOn) focusText();
     for (var i = 0; i < e.changedTouches.length; i++) {
       var ct = e.changedTouches[i];
-      var x = ct.clientX;
-      var y = ct.clientY;
+      var x = ct.clientX - L.ox;
+      var y = ct.clientY - L.oy;
       var id = ct.identifier;
       var t = { id: id, x: x, y: y, x0: x, y0: y, t0: performance.now(), role: "none", moved: false, lx: x, ly: y };
       // The Esc button works in every state, so menus never need a keyboard to leave them.
@@ -540,8 +586,8 @@
       var ct = e.changedTouches[i];
       var t = state.touches.get(ct.identifier);
       if (!t) continue;
-      var x = ct.clientX;
-      var y = ct.clientY;
+      var x = ct.clientX - L.ox;
+      var y = ct.clientY - L.oy;
       if (t.role === "joy") {
         t.x = x;
         t.y = y;
@@ -574,8 +620,8 @@
       var t = state.touches.get(ct.identifier);
       if (!t) continue;
       state.touches.delete(ct.identifier);
-      var x = ct.clientX;
-      var y = ct.clientY;
+      var x = ct.clientX - L.ox;
+      var y = ct.clientY - L.oy;
       if (t.role === "joy") {
         if (state.joy.id === t.id) clearMove();
       } else if (t.role === "button") {
@@ -583,7 +629,7 @@
       } else if (t.role === "look") {
         // A short, still touch in the world is a left click (attack / use).
         if (!t.moved && performance.now() - t.t0 < 260) {
-          sink("move", "", "", x, y, 0, 0, 0, flags());
+          sink("move", "", "", x + L.ox, y + L.oy, 0, 0, 0, flags());
           sink("down", "", "", 0, 0, 0, 0, 0, flags());
           sink("up", "", "", 0, 0, 0, 0, 0, flags());
         }
@@ -679,6 +725,19 @@
       canvas.addEventListener("pointercancel", onPointerUp);
     }
     window.addEventListener("resize", onResize);
+    window.addEventListener("orientationchange", function () {
+      onResize();
+      setTimeout(onResize, 150);
+      setTimeout(onResize, 500);
+    });
+    window.addEventListener("fullscreenchange", onResize);
+    document.addEventListener("fullscreenchange", onResize);
+    document.addEventListener("webkitfullscreenchange", onResize);
+    window.addEventListener("pageshow", onResize);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", onResize);
+      window.visualViewport.addEventListener("scroll", onResize);
+    }
     window.addEventListener("blur", releaseAll);
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) releaseAll();
@@ -690,14 +749,22 @@
     }
     updatePlaying();
     L = layout();
+    state.layout = L;
     state.dirty = true;
     draw();
   }
 
   function onResize() {
     L = layout();
+    state.layout = L;
     state.dirty = true;
-    if (state.active) draw();
+    if (state.active) {
+      // Keep an active joystick drag valid against the new layout.
+      state.touches.forEach(function (t) {
+        if (t.role === "joy" && state.joy.id === t.id) applyJoystick(t);
+      });
+      draw();
+    }
   }
 
   // Pointer events: only for pens, or when the browser has no touch events. Fingers are handled
@@ -711,8 +778,8 @@
     if (e.cancelable) e.preventDefault();
     if (!state.active) activate();
     state.lastTouch = performance.now();
-    var x = e.clientX;
-    var y = e.clientY;
+    var x = e.clientX - L.ox;
+    var y = e.clientY - L.oy;
     var id = "p" + e.pointerId;
     var t = { id: id, x: x, y: y, x0: x, y0: y, t0: performance.now(), role: "none", moved: false, lx: x, ly: y };
     if (hitButton(x, y, L.esc, 5)) {
@@ -733,10 +800,10 @@
     if (e.pointerType !== "pen") return;
     var t = state.touches.get("p" + e.pointerId);
     if (!t) return;
-    var x = e.clientX;
-    var y = e.clientY;
+    var x = e.clientX - L.ox;
+    var y = e.clientY - L.oy;
     if (t.role === "look") {
-      sink("move", "", "", x, y, x - t.lx, y - t.ly, 0, flags());
+      sink("move", "", "", x + L.ox, y + L.oy, x - t.lx, y - t.ly, 0, flags());
     } else if (t.role === "ui") {
       uiMove(x, y, x - t.lx, y - t.ly);
     }
