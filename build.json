@@ -22,8 +22,8 @@
   },
   {
    "path": "incari-fast.wasm",
-   "size": 38084512,
-   "sha256": "d8098a13305f136cac83b042234301767c27c07b7cf390a2bbffcc2daeb95741"
+   "size": 38084796,
+   "sha256": "4ee576b917b8076f0160c6444c7a312e5baed438199ee355ee483be592ddd97b"
   },
   {
    "path": "mesher.wasm",
