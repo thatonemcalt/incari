@@ -32,6 +32,7 @@ const PAGE_FILES = new Set([
   "game-worker.js",
   "cache-policy.js",
   "focus-fix.js",
+  "touch.js",
   "build.json",
   "asset-index.json",
 ]);
