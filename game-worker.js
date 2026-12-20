@@ -160,20 +160,23 @@
       URL.revokeObjectURL(blobUrl);
     }
   }
-  async function start(message) {
+  async function start(message, compiled, mobile) {
     build = message;
     await loadRuntime(message.runtime);
     var runtime = scope.TeaVM;
     if (runtime === undefined) throw new Error(message.runtime + " didn't define TeaVM's loader");
     var jspi = message.jspi ? createJspiImports(function (error) { scope.console.error("[Incari] Worker:", error); }) : null;
-    var teavm = await runtime.wasmGC.load(message.module, {
+    var options = {
       stackDeobfuscator: { enabled: false },
       installImports: function (imports) {
         installClock(imports);
         if (jspi !== null) imports.teavmJspi = jspi.module;
         imports.teavmAsync = createAsyncImports();
       }
-    });
+    };
+    // On phones, keep the worker's WebAssembly heap from growing without bound.
+    if (mobile) options.memory = { maxSize: 384 * 1024 * 1024 };
+    var teavm = await runtime.wasmGC.load(compiled || message.module, options);
     if (jspi !== null) jspi.attach(teavm.instance.exports);
     unwind = function () { if (jspi !== null) jspi.terminate(); };
     scope.__incariStartWorker = function (childRole) { return startChild(childRole); };
@@ -185,7 +188,7 @@
     if (data.start !== undefined) {
       scope.__incariStorage = data.storage || null;
       role = data.start.role;
-      start(data.start).catch(function (error) {
+      start(data.start, data.compiled, data.mobile).catch(function (error) {
         scope.console.error("[Incari] Worker: couldn't start the program:", error);
         scope.postMessage({ kind: -1, data: new ArrayBuffer(0) });
       });

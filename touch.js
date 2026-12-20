@@ -821,8 +821,198 @@
     else if (t.role === "ui") sink("up", "", "", 0, 0, 0, 0, 0, flags());
   }
 
+  // ---- phone memory limits --------------------------------------------------
+  // Phones (iOS Safari) kill and reload a tab that uses too much memory. These
+  // limits apply on touch devices only. Desktop and Chromebook are untouched.
+  var mobileLog = params.get("mobilelog") === "1";
+
+  function installMemoryTracker() {
+    try {
+      var NativeMemory = WebAssembly.Memory;
+      if (NativeMemory && !NativeMemory.__incariWrapped) {
+        function IncariMemory(desc) {
+          var m = new NativeMemory(desc);
+          (window.__incariMems || (window.__incariMems = [])).push(m);
+          return m;
+        }
+        IncariMemory.prototype = NativeMemory.prototype;
+        IncariMemory.__incariWrapped = true;
+        WebAssembly.Memory = IncariMemory;
+      }
+    } catch (e) {}
+  }
+
+  function installMobileLimits() {
+    // 1. Two background/mesh workers at most (the game uses hardwareConcurrency).
+    try {
+      Object.defineProperty(navigator, "hardwareConcurrency", {
+        configurable: true,
+        get: function () { return 2; },
+      });
+    } catch (e) {}
+    // 2. Draw at 2x at most: phone screens are 3x, so this cuts the canvas and
+    //    render target memory by more than half.
+    try {
+      if ((window.devicePixelRatio || 1) > 2) {
+        Object.defineProperty(window, "devicePixelRatio", {
+          configurable: true,
+          get: function () { return 2; },
+        });
+      }
+    } catch (e) {}
+    // 3. Give a worker the page's compiled game module instead of letting it
+    //    download and compile a second copy (about 350 MB on the phone).
+    try {
+      var NativeWorker = window.Worker;
+      if (NativeWorker && !NativeWorker.__incariWrapped) {
+        function IncariWorker(url, options) {
+          var w = new NativeWorker(url, options);
+          window.__incariWorkers = (window.__incariWorkers || 0) + 1;
+          try {
+            var post = w.postMessage.bind(w);
+            w.postMessage = function (message, transfer) {
+              try {
+                var start = message && message.start;
+                var mod = window.__incariWasmModule;
+                if (start && start.module && String(start.module).indexOf("incari-fast.wasm") >= 0) {
+                  var copy = {};
+                  for (var k in message) {
+                    if (Object.prototype.hasOwnProperty.call(message, k)) copy[k] = message[k];
+                  }
+                  copy.mobile = true;
+                  if (mod) copy.compiled = mod;
+                  try {
+                    if (transfer === undefined) post(copy);
+                    else post(copy, transfer);
+                    return;
+                  } catch (e) {}
+                }
+              } catch (e) {}
+              if (transfer === undefined) post(message);
+              else post(message, transfer);
+            };
+          } catch (e) {}
+          return w;
+        }
+        IncariWorker.prototype = NativeWorker.prototype;
+        IncariWorker.__incariWrapped = true;
+        window.Worker = IncariWorker;
+      }
+    } catch (e) {}
+  }
+
+  // ---- opt-in phone diagnostic (?mobilelog=1) -------------------------------
+  // Shows wasm memory, JS heap (where the browser reports it), worker count and
+  // errors on screen. Keeps the last state in localStorage, so after iOS reloads
+  // the page it can show where the last run stopped. It does not touch caches,
+  // IndexedDB or worlds.
+  function startMobileLog() {
+    var startTime = Date.now();
+    var box = document.createElement("div");
+    box.id = "incari-mobile-log";
+    box.setAttribute("aria-hidden", "true");
+    box.style.cssText =
+      "position:fixed;left:8px;top:8px;z-index:20;pointer-events:none;max-width:70vw;" +
+      "padding:4px 6px;border-radius:4px;background:rgba(0,0,0,0.6);color:#9f9;" +
+      "font:11px/1.35 monospace;white-space:pre-wrap;word-break:break-word;";
+    if (document.body) document.body.appendChild(box);
+    else window.addEventListener("DOMContentLoaded", function () { document.body.appendChild(box); });
+    var events = [];
+    var lastRecord = null;
+    try { lastRecord = JSON.parse(localStorage.getItem("incari.mobilelog") || "null"); } catch (e) {}
+
+    function addEvent(text) {
+      events.push(String(text).slice(0, 140));
+      if (events.length > 4) events.shift();
+    }
+
+    function readState() {
+      var wasmBytes = 0;
+      var mems = window.__incariMems || [];
+      for (var i = 0; i < mems.length; i++) {
+        try { wasmBytes += mems[i].buffer.byteLength; } catch (e) {}
+      }
+      var heapBytes = 0;
+      try { if (window.performance && performance.memory) heapBytes = performance.memory.usedJSHeapSize || 0; } catch (e) {}
+      var vv = window.visualViewport;
+      return {
+        t: Date.now(),
+        up: Math.round((Date.now() - startTime) / 1000),
+        wasmMB: Math.round(wasmBytes / 1048576),
+        heapMB: Math.round(heapBytes / 1048576),
+        workers: window.__incariWorkers || 0,
+        dpr: Math.round((window.devicePixelRatio || 1) * 100) / 100,
+        vw: Math.round(vv && vv.width ? vv.width : window.innerWidth),
+        vh: Math.round(vv && vv.height ? vv.height : window.innerHeight),
+        locked: state.playing ? 1 : 0,
+        clean: false,
+      };
+    }
+
+    function render() {
+      var r = readState();
+      var lines = [
+        "Incari log: wasm " + r.wasmMB + "MB, heap " + r.heapMB + "MB, workers " + r.workers +
+          ", up " + r.up + "s, " + r.vw + "x" + r.vh + " @" + r.dpr + "x, play " + r.locked,
+      ];
+      if (lastRecord && !lastRecord.clean && lastRecord.up > 1) {
+        lines.push(
+          "Last run stopped suddenly at " + lastRecord.up + "s: wasm " + lastRecord.wasmMB +
+            "MB, heap " + lastRecord.heapMB + "MB, workers " + lastRecord.workers +
+            ", play " + lastRecord.locked,
+        );
+        if (lastRecord.events && lastRecord.events.length) lines.push("  " + lastRecord.events.join(" | "));
+      }
+      for (var i = 0; i < events.length; i++) lines.push(events[i]);
+      box.textContent = lines.join("\n");
+    }
+
+    function beat() {
+      try {
+        var r = readState();
+        r.events = events.slice();
+        localStorage.setItem("incari.mobilelog", JSON.stringify(r));
+      } catch (e) {}
+      render();
+    }
+
+    window.__incariMobileLog = { state: readState, events: events };
+    window.addEventListener("error", function (e) {
+      if (e && e.filename && /^(chrome|moz|safari(-web)?)-extension:/.test(e.filename)) return;
+      addEvent("error: " + (e && (e.message || e.error) || "?"));
+      beat();
+    });
+    window.addEventListener("unhandledrejection", function (e) {
+      addEvent("reject: " + (e && e.reason && e.reason.message || e && e.reason || "?"));
+      beat();
+    });
+    window.addEventListener("pagehide", function () {
+      try {
+        var r = readState();
+        r.clean = true;
+        r.events = events.slice();
+        localStorage.setItem("incari.mobilelog", JSON.stringify(r));
+      } catch (e) {}
+    });
+    var wasPlaying = false;
+    setInterval(function () {
+      var nowPlaying = !!(state.playing || state.simLocked);
+      if (nowPlaying !== wasPlaying) {
+        wasPlaying = nowPlaying;
+        addEvent(nowPlaying ? "entered game" : "left game");
+      }
+      beat();
+    }, 2000);
+    beat();
+  }
+
+  var touchWanted = forced === "1" || (forced !== "0" && coarse && (navigator.maxTouchPoints || 0) > 0);
+  if (touchWanted || mobileLog) installMemoryTracker();
+  if (touchWanted) installMobileLimits();
+  if (mobileLog) startMobileLog();
+
   // Activate straight away on phones and tablets, or when the address asks for it.
-  if (forced === "1" || (forced !== "0" && coarse && (navigator.maxTouchPoints || 0) > 0)) {
+  if (touchWanted) {
     if (document.body) activate();
     else window.addEventListener("DOMContentLoaded", activate);
   }

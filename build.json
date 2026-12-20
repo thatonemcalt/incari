@@ -17,8 +17,8 @@
  "files": [
   {
    "path": "incari.wasm-runtime.js",
-   "size": 18389,
-   "sha256": "d81c1f2df55a6bf5a2806346907000a06743542db279d80e49ceea6f87ef7406"
+   "size": 18455,
+   "sha256": "9b124fe3ac75de9758234a4a944e9001d9b1d14cf096b48e110d8198af19069f"
   },
   {
    "path": "incari-fast.wasm",

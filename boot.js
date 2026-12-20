@@ -315,9 +315,12 @@ async function startBuild(manifest               , kind           , target      
   if (page.incariBuild !== undefined) {
     page.incariBuild.program = { runtime: versioned(manifest, target.runtime), module: moduleUrl, jspi: jspi !== null };
   }
+  const mobileTouch = page.__incariTouch !== undefined && page.__incariTouch.active === true;
   const teavm = await withDownloadProgress(moduleUrl, sizeOf(manifest, target.module), "Downloading the game", () =>
     runtime.wasmGC.load(moduleUrl, {
       stackDeobfuscator: debug,
+      // On phones, keep the WebAssembly heap from growing without bound.
+      memory: mobileTouch ? { maxSize: 640 * 1024 * 1024 } : undefined,
       installImports: (imports) => {
         if (jspi !== null) {
           imports.teavmJspi = jspi.module;
@@ -341,6 +344,11 @@ async function startBuild(manifest               , kind           , target      
       },
     }),
   );
+  // The single-player server worker reuses this compiled module on phones,
+  // instead of compiling a second copy.
+  if (mobileTouch && teavm.module !== undefined) {
+    page.__incariWasmModule = teavm.module;
+  }
   if (jspi !== null) {
     jspi.attach(teavm.instance.exports);
     // The engine never frees a waiting fiber's stack: a page going away ends them all, or the
