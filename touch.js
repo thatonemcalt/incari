@@ -27,8 +27,16 @@
     coarse = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
   } catch (e) {}
 
+  var storedControls = null;
+  try {
+    storedControls = localStorage.getItem("incari.touch.controls");
+  } catch (e) {}
+  // `?touch=1` forces the touch controls on; otherwise the saved Options choice wins.
+  var controlsOn = forced === "1" ? true : storedControls !== "off";
+
   var state = {
     active: false,
+    controlsOn: controlsOn,
     simLocked: false, // pointer lock the game asked for, done in software (phones have no lock)
     playing: false,
     sneak: false,
@@ -243,7 +251,7 @@
     view.style.height = L.vh + "px";
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, L.vw, L.vh);
-    if (!state.active) {
+    if (!state.active || !state.controlsOn) {
       view.style.display = "none";
       return;
     }
@@ -345,7 +353,28 @@
     markDirty();
   }
 
+  window.__incariTouchSetControls = function (on) {
+    controlsOn = !!on;
+    state.controlsOn = controlsOn;
+    try {
+      localStorage.setItem("incari.touch.controls", controlsOn ? "on" : "off");
+    } catch (e) {}
+    if (!controlsOn) {
+      releaseAll();
+    }
+    markDirty();
+  };
+
   function releaseAll() {
+    state.touches.forEach(function (t) {
+      clearLookTimers(t);
+      if (t.role === "look") {
+        if (t.left) sink("up", "", "", 0, 0, 0, 0, 0, flags());
+        if (t.right) sink("up", "", "", 2, 0, 0, 0, 0, flags());
+        t.left = t.right = false;
+      }
+    });
+    state.touches.clear();
     clearMove();
     if (state.jump) {
       state.jump = false;
@@ -532,27 +561,30 @@
       var id = ct.identifier;
       var t = { id: id, x: x, y: y, x0: x, y0: y, t0: performance.now(), role: "none", moved: false, lx: x, ly: y };
       // The Esc button works in every state, so menus never need a keyboard to leave them.
-      if (hitButton(x, y, L.esc, 5)) {
+      if (state.controlsOn && hitButton(x, y, L.esc, 5)) {
         t.role = "button";
         t.name = "esc";
         pressButton("esc");
       } else if (state.playing) {
         var hit = null;
-        if (hitButton(x, y, L.jump, 6)) hit = "jump";
-        else if (hitButton(x, y, L.sneak, 5)) hit = "sneak";
-        else if (hitButton(x, y, L.sprint, 5)) hit = "sprint";
-        else if (hitButton(x, y, L.inv, 5)) hit = "inv";
-        else if (hitButton(x, y, L.chat, 5)) hit = "chat";
+        if (state.controlsOn) {
+          if (hitButton(x, y, L.jump, 6)) hit = "jump";
+          else if (hitButton(x, y, L.sneak, 5)) hit = "sneak";
+          else if (hitButton(x, y, L.sprint, 5)) hit = "sprint";
+          else if (hitButton(x, y, L.inv, 5)) hit = "inv";
+          else if (hitButton(x, y, L.chat, 5)) hit = "chat";
+        }
         if (hit) {
           t.role = "button";
           t.name = hit;
           pressButton(hit);
-        } else if (state.joy.id === null && inJoyZone(x, y)) {
+        } else if (state.controlsOn && state.joy.id === null && inJoyZone(x, y)) {
           t.role = "joy";
           state.joy.id = id;
           applyJoystick(t);
         } else if (state.touches.size === 0 || !hasRole("ui")) {
           t.role = "look";
+          armLook(t);
         } else {
           t.role = "none";
         }
@@ -569,6 +601,71 @@
       state.touches.set(id, t);
     }
     markDirty();
+  }
+
+  // ---- hold gestures in the world -------------------------------------------
+  // Tap: left click. Hold still ~140 ms: hold left (break blocks with a visible breaking
+  // state). Hold still ~460 ms: also press right (secondary use: place, open, use, eat).
+  var HOLD_BREAK_MS = 140;
+  var HOLD_USE_MS = 460;
+
+  function clearLookTimers(t) {
+    if (t.breakTimer) {
+      clearTimeout(t.breakTimer);
+      t.breakTimer = 0;
+    }
+    if (t.useTimer) {
+      clearTimeout(t.useTimer);
+      t.useTimer = 0;
+    }
+  }
+
+  function lookLive(t) {
+    return state.playing && state.touches.get(t.id) === t && !t.moved;
+  }
+
+  function lookMove(t) {
+    sink("move", "", "", t.x + L.ox, t.y + L.oy, 0, 0, 0, flags());
+  }
+
+  function lookLeftDown(t) {
+    if (t.left || t.right || !lookLive(t)) return;
+    lookMove(t);
+    sink("down", "", "", 0, 0, 0, 0, 0, flags());
+    t.left = true;
+  }
+
+  function lookRightDown(t) {
+    if (t.right || t.left !== true || !lookLive(t)) return;
+    lookMove(t);
+    sink("down", "", "", 2, 0, 0, 0, 0, flags());
+    t.right = true;
+  }
+
+  function armLook(t) {
+    t.left = false;
+    t.right = false;
+    clearLookTimers(t);
+    t.breakTimer = setTimeout(function () {
+      t.breakTimer = 0;
+      lookLeftDown(t);
+    }, HOLD_BREAK_MS);
+    t.useTimer = setTimeout(function () {
+      t.useTimer = 0;
+      lookRightDown(t);
+    }, HOLD_USE_MS);
+  }
+
+  function releaseLookButtons(t) {
+    clearLookTimers(t);
+    if (t.left) {
+      t.left = false;
+      sink("up", "", "", 0, 0, 0, 0, 0, flags());
+    }
+    if (t.right) {
+      t.right = false;
+      sink("up", "", "", 2, 0, 0, 0, 0, flags());
+    }
   }
 
   function hasRole(role) {
@@ -597,8 +694,11 @@
         var dy = y - t.ly;
         t.lx = x;
         t.ly = y;
-        if (Math.abs(x - t.x0) + Math.abs(y - t.y0) > 9) t.moved = true;
-        if (dx || dy) sink("move", "", "", x, y, dx, dy, 0, flags());
+        if (!t.moved && Math.abs(x - t.x0) + Math.abs(y - t.y0) > 9) {
+          t.moved = true;
+          releaseLookButtons(t);
+        }
+        if (dx || dy) sink("move", "", "", x + L.ox, y + L.oy, dx, dy, 0, flags());
       } else if (t.role === "ui") {
         var ux = x - t.lx;
         var uy = y - t.ly;
@@ -627,11 +727,17 @@
       } else if (t.role === "button") {
         releaseButton(t.name);
       } else if (t.role === "look") {
-        // A short, still touch in the world is a left click (attack / use).
-        if (!t.moved && performance.now() - t.t0 < 260) {
-          sink("move", "", "", x + L.ox, y + L.oy, 0, 0, 0, flags());
-          sink("down", "", "", 0, 0, 0, 0, 0, flags());
-          sink("up", "", "", 0, 0, 0, 0, 0, flags());
+        if (t.left || t.right) {
+          // Release the held mouse buttons (break / secondary use).
+          releaseLookButtons(t);
+        } else {
+          clearLookTimers(t);
+          // A short, still touch in the world is a left click.
+          if (!t.moved && performance.now() - t.t0 < 320) {
+            sink("move", "", "", x + L.ox, y + L.oy, 0, 0, 0, flags());
+            sink("down", "", "", 0, 0, 0, 0, 0, flags());
+            sink("up", "", "", 0, 0, 0, 0, 0, flags());
+          }
         }
       } else if (t.role === "ui") {
         uiMove(x, y, 0, 0);
@@ -653,6 +759,7 @@
       state.touches.delete(ct.identifier);
       if (t.role === "joy" && state.joy.id === t.id) clearMove();
       else if (t.role === "button") releaseButton(t.name);
+      else if (t.role === "look") releaseLookButtons(t);
       else if (t.role === "ui") sink("up", "", "", 0, 0, 0, 0, 0, flags());
     }
     markDirty();
