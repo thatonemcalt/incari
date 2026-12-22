@@ -22,6 +22,100 @@
   var forced = params.get("touch"); // "1" = always on, "0" = always off
   // Bridge used by the game's own Options button ("Touch Controls: ON/OFF").
   window.__incariNative = function () { return 1; };
+
+  // ---- Low RAM Mode ---------------------------------------------------------
+  // For Chromebooks and other computers with 4 GB of RAM. Saves the choice in
+  // localStorage and accepts ?lowram=1 in the address. When on: at most 2
+  // workers, 1x canvas pixels, a capped WebAssembly heap (boot.js 512 MB), no
+  // single-file asset preload, and workers reuse the one compiled game module.
+  var lowRamStored = null;
+  try {
+    lowRamStored = localStorage.getItem("incari.lowram");
+  } catch (e) {}
+  var lowRamParam = params.get("lowram");
+  var lowRamOn = lowRamParam === "1" ? true : lowRamParam === "0" ? false : lowRamStored === "on";
+  var lowRamAtLoad = lowRamOn;
+  window.__incariLowRam = lowRamOn;
+  function saveLowRam(on) {
+    lowRamOn = !!on;
+    window.__incariLowRam = lowRamOn;
+    try {
+      localStorage.setItem("incari.lowram", lowRamOn ? "on" : "off");
+    } catch (e) {}
+    console.log("[Incari] Low RAM Mode: " + (lowRamOn ? "ON" : "OFF") + " (reload to apply)");
+  }
+  if (lowRamOn) {
+    installMemoryTracker();
+    installMobileLimits();
+  }
+
+  // Vanilla-style button, drawn on its own small canvas above the game. It sits
+  // in the top-left corner of menus (hidden while playing) and works with a
+  // mouse, trackpad or finger.
+  (function () {
+    var btn = document.createElement("canvas");
+    btn.id = "incari-lowram-ui";
+    btn.style.cssText = "position:fixed;left:8px;top:8px;width:196px;height:40px;z-index:7;cursor:pointer;touch-action:manipulation;";
+    var host = document.body || document.documentElement;
+    host.appendChild(btn);
+    var bctx = btn.getContext("2d");
+    function draw() {
+      var dpr = Math.min(2, window.devicePixelRatio || 1);
+      if (btn.width !== Math.round(196 * dpr) || btn.height !== Math.round(40 * dpr)) {
+        btn.width = Math.round(196 * dpr);
+        btn.height = Math.round(40 * dpr);
+      }
+      bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      bctx.clearRect(0, 0, 196, 40);
+      // button body (Minecraft-style gray bevel with black border)
+      bctx.fillStyle = "#000000";
+      bctx.fillRect(0, 0, 196, 28);
+      bctx.fillStyle = lowRamOn ? "#5f7f5f" : "#6f6f6f";
+      bctx.fillRect(1, 1, 194, 26);
+      bctx.fillStyle = lowRamOn ? "#9fc79f" : "#a8a8a8";
+      bctx.fillRect(1, 1, 194, 2);
+      bctx.fillStyle = lowRamOn ? "#34503a" : "#3f3f3f";
+      bctx.fillRect(1, 25, 194, 2);
+      bctx.font = '700 13px "Trebuchet MS", "Segoe UI", Arial, sans-serif';
+      bctx.textAlign = "center";
+      bctx.textBaseline = "middle";
+      bctx.fillStyle = "#2b2b2b";
+      bctx.fillText("Low RAM Mode: " + (lowRamOn ? "ON" : "OFF"), 100, 15);
+      bctx.fillStyle = "#ffffff";
+      bctx.fillText("Low RAM Mode: " + (lowRamOn ? "ON" : "OFF"), 99, 14);
+      if (lowRamOn !== lowRamAtLoad) {
+        bctx.font = '600 10px "Trebuchet MS", "Segoe UI", Arial, sans-serif';
+        bctx.fillStyle = "#ffd75e";
+        bctx.fillText("Reload to apply", 98, 35);
+      }
+    }
+    function visible() {
+      var playing = false;
+      try {
+        playing = document.pointerLockElement === canvas || !!(window.__incariTouch && window.__incariTouch.playing);
+      } catch (e) {}
+      return !playing && !document.hidden;
+    }
+    function flip(e) {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      saveLowRam(!lowRamOn);
+      draw();
+    }
+    btn.addEventListener("pointerdown", flip, { passive: false });
+    btn.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); }, true);
+    btn.addEventListener("touchstart", function (e) { e.preventDefault(); e.stopPropagation(); }, { passive: false });
+    draw();
+    setInterval(function () {
+      var v = visible();
+      var want = v ? "block" : "none";
+      if (btn.style.display !== want) btn.style.display = want;
+      if (v) draw();
+    }, 250);
+  })();
+
   if (forced === "0") return;
 
   var coarse = false;
@@ -968,12 +1062,13 @@
       });
     } catch (e) {}
     // 2. Draw at 2x at most: phone screens are 3x, so this cuts the canvas and
-    //    render target memory by more than half.
+    //    render target memory by more than half. Low RAM Mode draws at 1x.
     try {
-      if ((window.devicePixelRatio || 1) > 2) {
+      var cap = lowRamOn ? 1 : 2;
+      if ((window.devicePixelRatio || 1) > cap) {
         Object.defineProperty(window, "devicePixelRatio", {
           configurable: true,
-          get: function () { return 2; },
+          get: function () { return cap; },
         });
       }
     } catch (e) {}
