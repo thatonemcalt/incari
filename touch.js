@@ -20,6 +20,8 @@
 
   var params = new URLSearchParams(location.search);
   var forced = params.get("touch"); // "1" = always on, "0" = always off
+  // Bridge used by the game's own Options button ("Touch Controls: ON/OFF").
+  window.__incariNative = function () { return 1; };
   if (forced === "0") return;
 
   var coarse = false;
@@ -31,8 +33,8 @@
   try {
     storedControls = localStorage.getItem("incari.touch.controls");
   } catch (e) {}
-  // `?touch=1` forces the touch controls on; otherwise the saved Options choice wins.
-  var controlsOn = forced === "1" ? true : storedControls !== "off";
+  // A saved Options choice wins after reload; `?touch=1` turns controls on when nothing is saved yet.
+  var controlsOn = storedControls === null ? forced !== "0" : storedControls !== "off";
 
   var state = {
     active: false,
@@ -363,6 +365,14 @@
       releaseAll();
     }
     markDirty();
+  };
+
+  window.__incariNative = function (op) {
+    if (op === 1) {
+      window.__incariTouchSetControls(!controlsOn);
+      return controlsOn ? 1 : 0;
+    }
+    return controlsOn ? 1 : 0;
   };
 
   function releaseAll() {
