@@ -23,66 +23,6 @@
   // Bridge used by the game's own Options button ("Touch Controls: ON/OFF").
   window.__incariNative = function () { return 1; };
 
-  // ---- Low RAM Mode ---------------------------------------------------------
-  // For Chromebooks and other computers with 4 GB of RAM. The toggle lives on
-  // the loading screen (index.html #incari-lowram-toggle), saves in localStorage
-  // and accepts ?lowram=1 in the address. Changing it reloads the loading screen
-  // so the choice applies before the game starts. When on: at most 2 workers,
-  // 1x canvas pixels, a capped WebAssembly heap (boot.js 512 MB), no single-file
-  // asset preload, and workers reuse the one compiled game module.
-  var lowRamStored = null;
-  try {
-    lowRamStored = localStorage.getItem("incari.lowram");
-  } catch (e) {}
-  var lowRamParam = params.get("lowram");
-  var lowRamOn = lowRamParam === "1" ? true : lowRamParam === "0" ? false : lowRamStored === "on";
-  window.__incariLowRam = lowRamOn;
-
-  function paintLowRamButton() {
-    var b = document.getElementById("incari-lowram-toggle");
-    if (!b) return;
-    b.textContent = "Low RAM Mode: " + (lowRamOn ? "ON" : "OFF");
-    b.setAttribute("aria-pressed", lowRamOn ? "true" : "false");
-    b.className = lowRamOn ? "on" : "";
-  }
-  function reloadForLowRam() {
-    // Reload so the new mode applies before the game starts. Keep the typed
-    // username, and remove ?lowram so the saved choice wins.
-    try {
-      var next = new URL(location.href);
-      var input = document.getElementById("incari-username");
-      var name = input && input.value ? input.value.trim() : "";
-      if (/^[A-Za-z0-9_]{3,16}$/.test(name)) next.searchParams.set("name", name);
-      next.searchParams.delete("lowram");
-      location.replace(next.toString());
-    } catch (e) {
-      location.reload();
-    }
-  }
-  function setupLowRamButton() {
-    var b = document.getElementById("incari-lowram-toggle");
-    if (!b) return;
-    paintLowRamButton();
-    b.addEventListener("click", function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      lowRamOn = !lowRamOn;
-      window.__incariLowRam = lowRamOn;
-      try {
-        localStorage.setItem("incari.lowram", lowRamOn ? "on" : "off");
-      } catch (e2) {}
-      paintLowRamButton();
-      console.log("[Incari] Low RAM Mode: " + (lowRamOn ? "ON" : "OFF"));
-      reloadForLowRam();
-    });
-  }
-  if (lowRamOn) {
-    installMemoryTracker();
-    installMobileLimits();
-  }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", setupLowRamButton);
-  else setupLowRamButton();
-
   if (forced === "0") return;
 
   var coarse = false;
@@ -1029,9 +969,9 @@
       });
     } catch (e) {}
     // 2. Draw at 2x at most: phone screens are 3x, so this cuts the canvas and
-    //    render target memory by more than half. Low RAM Mode draws at 1x.
+    //    render target memory by more than half.
     try {
-      var cap = lowRamOn ? 1 : 2;
+      var cap = 2;
       if ((window.devicePixelRatio || 1) > cap) {
         Object.defineProperty(window, "devicePixelRatio", {
           configurable: true,
