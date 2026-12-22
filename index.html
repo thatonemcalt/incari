@@ -22,6 +22,10 @@
     #incari-identity label { display: block; margin-bottom: 9px; font-size: 15px; color: #ccc; text-align: left; }
     #incari-username { box-sizing: border-box; width: 100%; padding: 14px 16px; border: 1px solid #555; border-radius: 10px; background: #151515; color: white; font: inherit; outline: none; }
     #incari-username:focus { border-color: white; }
+    #incari-lowram-toggle { box-sizing: border-box; width: 100%; margin-top: 10px; padding: 12px 16px; border: 1px solid #555; border-radius: 10px; background: #151515; color: #fff; font: 600 15px inherit; cursor: pointer; }
+    #incari-lowram-toggle:hover { border-color: #999; }
+    #incari-lowram-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+    #incari-lowram-toggle.on { border-color: #7ea87e; color: #c8f0c8; background: #182018; }
     #incari-play { width: 100%; margin-top: 12px; padding: 14px; border: 0; border-radius: 10px; background: white; color: black; font: 700 17px inherit; cursor: pointer; }
     #incari-username-error { min-height: 1.5em; margin-top: 8px; color: #ff7777; font-size: 13px; }
     #incari-track { width: min(340px, 74vw); height: 6px; margin-top: 28px; overflow: hidden; border-radius: 3px; background: #2b2b2b; }
@@ -62,6 +66,7 @@
         <label for="incari-username">Minecraft username</label>
         <input id="incari-username" maxlength="16" autocomplete="nickname"
                spellcheck="false" placeholder="Enter your username">
+        <button id="incari-lowram-toggle" type="button" aria-pressed="false">Low RAM Mode: OFF</button>
         <button id="incari-play" type="button">Play</button>
         <div id="incari-username-error"></div>
       </div>
