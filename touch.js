@@ -23,6 +23,10 @@
   // Bridge used by the game's own Options button ("Touch Controls: ON/OFF").
   window.__incariNative = function () { return 1; };
 
+  // Vanilla-style hint on the multiplayer address screens (Direct Connection and Add
+  // Server): this client can only open WebSocket servers, not plain Java server IPs.
+  installWssHint();
+
   if (forced === "0") return;
 
   var coarse = false;
@@ -1134,5 +1138,65 @@
   if (touchWanted) {
     if (document.body) activate();
     else window.addEventListener("DOMContentLoaded", activate);
+  }
+
+  // ---- wss:// hint on the multiplayer address screens -----------------------
+  // Direct Connection and Add Server create the game's hidden text box over their address
+  // field even when it is not focused. Its position relative to the screen centre tells
+  // these screens apart from other text screens; the hint then sits in the gap below
+  // the address box, above the buttons, in the game's white-with-shadow text style.
+  function installWssHint() {
+    var row = document.createElement("div");
+    row.id = "incari-wss-hint";
+    row.setAttribute("aria-hidden", "true");
+    row.textContent = "This client only supports wss:// connections!";
+    row.style.cssText =
+      "position:fixed;left:50%;top:0;transform:translateX(-50%);z-index:4;display:none;" +
+      "pointer-events:none;white-space:nowrap;color:#fff;font-family:monospace;" +
+      "font-weight:normal;line-height:1;text-align:center;";
+    function mount() {
+      if (!document.body) return;
+      if (!document.body.contains(row)) document.body.appendChild(row);
+    }
+    if (document.body) mount();
+    else window.addEventListener("DOMContentLoaded", mount);
+
+    function place() {
+      var show = false, g = 0, top = 0;
+      var text = canvas.__incariText;
+      if (canvas.__incariTextOn && text && text.style) {
+        var st = typeof state === "object" ? state : null;
+        if (!document.pointerLockElement && !(st && st.playing)) {
+          var left = parseFloat(text.style.left) || 0;
+          var tp = parseFloat(text.style.top) || 0;
+          var half = window.innerWidth / 2;
+          var d = half - left;
+          if (d > 20) {
+            var ratio = tp / d;
+            // Direct Connection (address field at GUI y 116) and Add Server (name at
+            // 66, address at 98): the text box is centred on the focused field.
+            if (Math.abs(ratio - 1.27) < 0.05) {
+              show = true;
+              g = d / 96;
+              top = tp + 30 * g;
+            } else if (Math.abs(ratio - 0.75) < 0.04 || Math.abs(ratio - 1.083) < 0.04) {
+              show = true;
+              g = d / 96;
+              top = tp + (ratio > 0.9 ? 30 : 62) * g;
+            }
+          }
+        }
+      }
+      if (!show) {
+        if (row.style.display !== "none") row.style.display = "none";
+        return;
+      }
+      row.style.display = "block";
+      row.style.top = Math.round(top) + "px";
+      row.style.fontSize = Math.max(8, Math.round(9 * g)) + "px";
+      row.style.textShadow = Math.round(g) + "px " + Math.round(g) + "px 0 #3f3f3f";
+    }
+    setInterval(place, 150);
+    place();
   }
 })();
