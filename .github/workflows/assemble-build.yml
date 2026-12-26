@@ -1,0 +1,28 @@
+name: assemble-build
+on:
+  push:
+    paths:
+      - 'incari-fast.wasm.part-*'
+      - '.github/workflows/assemble-build.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble build parts
+        run: |
+          set -e
+          count=$(ls incari-fast.wasm.part-* 2>/dev/null | wc -l)
+          echo "parts: $count"
+          if [ "$count" != "4" ]; then exit 0; fi
+          cat incari-fast.wasm.part-aa incari-fast.wasm.part-ab incari-fast.wasm.part-ac incari-fast.wasm.part-ad > incari-fast.wasm
+          rm -f incari-fast.wasm.part-*
+          rm -rf .github
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Update Incari browser build: remove Incari Settings, Incari Chat, and tree logo"
+          git push
