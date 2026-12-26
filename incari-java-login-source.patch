@@ -1,0 +1,1030 @@
+diff --git a/app-web/build.gradle.kts b/app-web/build.gradle.kts
+index df072e9..8d04e17 100644
+--- a/app-web/build.gradle.kts
++++ b/app-web/build.gradle.kts
+@@ -164,7 +164,7 @@ tasks.register<JavaExec>("teavm") {
+     classpath = webbuildTool
+     mainClass = "incari.tools.webbuild.Main"
+     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+-    maxHeapSize = "20g"
++    maxHeapSize = "10g"
+     val libraries = repoRoot.dir("work/cache/libraries").asFile
+     // Incari's classes and the game as :client compiled it; the tool adds the Mojang libraries
+     // tools/survey/rules.txt keeps. Mojang's other jars (LWJGL, JNA...) stay out on purpose.
+@@ -204,6 +204,9 @@ tasks.register<JavaExec>("teavm") {
+     inputs.files(extraClasspath.map { path -> if (path.isEmpty()) emptyList() else listOf(File(path)) })
+     outputs.dir(output)
+     val verbose = providers.gradleProperty("teavm.verbose").map { true }.orElse(false)
++    // `-Pteavm.fastAnalysis`: TeaVM's faster dependency analysis, for builds on smaller machines.
++    val fastAnalysis = providers.gradleProperty("teavm.fastAnalysis").isPresent
++    inputs.property("fastAnalysis", fastAnalysis)
+     argumentProviders.add(CommandLineArgumentProvider {
+         listOf(
+             "--main", mainClass.get(),
+@@ -215,7 +218,8 @@ tasks.register<JavaExec>("teavm") {
+             (if (release) listOf("--release") else emptyList()) +
+             (if (names) listOf("--names") else emptyList()) +
+             (if (wasmOpt) listOf("--wasm-opt") else emptyList()) +
+-            (if (jspi) listOf("--jspi") else emptyList())
++            (if (jspi) listOf("--jspi") else emptyList()) +
++            (if (fastAnalysis) listOf("--fast-analysis") else emptyList())
+     })
+     systemProperty("incari.cwd", repoRoot.asFile.path)
+     // `-Pteavm.explainAsync=<method prefix>,...`: explain in async.txt why methods suspend.
+diff --git a/client/src/main/java/incari/client/account/MicrosoftAccounts.java b/client/src/main/java/incari/client/account/MicrosoftAccounts.java
+index e56e9fd..0308467 100644
+--- a/client/src/main/java/incari/client/account/MicrosoftAccounts.java
++++ b/client/src/main/java/incari/client/account/MicrosoftAccounts.java
+@@ -38,9 +38,12 @@ public final class MicrosoftAccounts {
+ 
+     private static final Logger LOGGER = LogUtils.getLogger();
+     private static final String FILE = "microsoft-account.json";
++    private static final String REMEMBER_FILE = "remember-microsoft.txt";
+ 
+     // Set once, on the first question.
+     private static @Nullable Path file;
++    /** Whether to keep the token on disk between starts: off by default (memory only). */
++    private static volatile @Nullable Boolean remember;
+     private static volatile @Nullable MicrosoftAccount account;
+     private static volatile @Nullable User user;
+     /** The account's chat keys, made when it's first asked for. */
+@@ -55,6 +58,11 @@ public final class MicrosoftAccounts {
+         }
+         Path saved = gameDirectory.resolve("incari").resolve(FILE);
+         file = saved;
++        if (!remember()) {
++            // Memory only by default: an old saved token is deleted, not loaded.
++            deleteSaved();
++            return;
++        }
+         if (!Files.isRegularFile(saved)) {
+             return;
+         }
+@@ -81,21 +89,65 @@ public final class MicrosoftAccounts {
+         return user;
+     }
+ 
+-    /** Signs in as {@code signedIn} and keeps it for the next start. */
++    /** Signs in as {@code signedIn}. The token is kept on disk only if "Remember me" is on. */
+     public static synchronized void signedIn(MicrosoftAccount signedIn) {
+         MicrosoftAccount previous = account;
+         use(signedIn);
+         if (previous == null || !previous.id().equals(signedIn.id())) {
+             keys = null;
+         }
+-        save(signedIn);
++        if (remember()) {
++            save(signedIn);
++        } else {
++            deleteSaved();
++        }
+     }
+ 
+-    /** Signs out and deletes the saved tokens. */
+-    public static synchronized void signOut() {
+-        account = null;
+-        user = null;
+-        keys = null;
++    /** Whether the token is remembered between starts. Off by default. */
++    public static synchronized boolean remember() {
++        Boolean cached = remember;
++        if (cached != null) {
++            return cached;
++        }
++        Path target = file;
++        boolean on = false;
++        if (target != null) {
++            Path pref = target.resolveSibling(REMEMBER_FILE);
++            try {
++                on = Files.isRegularFile(pref)
++                        && Files.readString(pref, StandardCharsets.UTF_8).strip().equalsIgnoreCase("on");
++            } catch (IOException e) {
++                LOGGER.warn("Couldn't read {}: {}", pref, e.toString());
++            }
++        }
++        remember = on;
++        return on;
++    }
++
++    /** Turns "Remember me" on or off; turning it off deletes the saved token at once. */
++    public static synchronized void setRemember(boolean on) {
++        remember = on;
++        Path target = file;
++        if (target != null) {
++            Path pref = target.resolveSibling(REMEMBER_FILE);
++            try {
++                Files.createDirectories(target.getParent());
++                Files.writeString(pref, on ? "on\n" : "off\n", StandardCharsets.UTF_8);
++            } catch (IOException e) {
++                LOGGER.warn("Couldn't save {}: {}", pref, e.toString());
++            }
++        }
++        if (on) {
++            MicrosoftAccount current = account;
++            if (current != null) {
++                save(current);
++            }
++        } else {
++            deleteSaved();
++        }
++    }
++
++    private static void deleteSaved() {
+         Path target = file;
+         if (target != null) {
+             try {
+@@ -106,6 +158,14 @@ public final class MicrosoftAccounts {
+         }
+     }
+ 
++    /** Signs out and deletes the saved tokens. */
++    public static synchronized void signOut() {
++        account = null;
++        user = null;
++        keys = null;
++        deleteSaved();
++    }
++
+     /**
+      * The account with a Minecraft token good for a while yet, renewed through Microsoft if it was
+      * about to expire (and saved). Fails if there's no account or the renewal was refused.
+@@ -200,6 +260,7 @@ public final class MicrosoftAccounts {
+     /** Forgets everything, as a new start would. Tests only. */
+     public static synchronized void reset() {
+         file = null;
++        remember = null;
+         account = null;
+         user = null;
+         keys = null;
+diff --git a/client/src/main/java/incari/client/account/MicrosoftScreen.java b/client/src/main/java/incari/client/account/MicrosoftScreen.java
+index ce33605..0b728a4 100644
+--- a/client/src/main/java/incari/client/account/MicrosoftScreen.java
++++ b/client/src/main/java/incari/client/account/MicrosoftScreen.java
+@@ -12,6 +12,7 @@ import java.util.concurrent.CompletionException;
+ import java.util.function.Consumer;
+ import net.minecraft.ChatFormatting;
+ import net.minecraft.client.gui.components.Button;
++import net.minecraft.client.gui.components.CycleButton;
+ import net.minecraft.client.gui.components.MultiLineTextWidget;
+ import net.minecraft.client.gui.components.StringWidget;
+ import net.minecraft.client.gui.layouts.HeaderAndFooterLayout;
+@@ -53,6 +54,7 @@ public final class MicrosoftScreen extends Screen {
+     private int attempt;
+ 
+     private boolean polling;
++    private boolean remember;
+     private long nextPollMillis;
+     private int intervalSeconds;
+     /** Polls in a row that didn't get through: retried, further apart, until {@link #MAX_POLL_FAILURES}. */
+@@ -76,6 +78,7 @@ public final class MicrosoftScreen extends Screen {
+         contents.defaultCellSetting().alignHorizontallyCenter();
+         LinearLayout footer = layout.addToFooter(LinearLayout.horizontal().spacing(8));
+         MicrosoftAccount account = MicrosoftAccounts.account();
++        remember = MicrosoftAccounts.remember();
+         boolean inWorld = this.minecraft.level != null;
+ 
+         switch (state) {
+@@ -110,6 +113,20 @@ public final class MicrosoftScreen extends Screen {
+                     contents.addChild(text(Component.literal(Lang.tr("Leave the world to change accounts."))
+                             .withStyle(ChatFormatting.GRAY)));
+                 }
++                contents.addChild(CycleButton.onOffBuilder(remember)
++                        .create(
++                                0,
++                                0,
++                                BUTTON_WIDTH,
++                                Theme.CONTROL_HEIGHT,
++                                Component.literal(Lang.tr("Remember me")),
++                                (button, value) -> {
++                                    remember = value;
++                                    MicrosoftAccounts.setRemember(value);
++                                }));
++                contents.addChild(text(Component.literal(Lang.tr(
++                                "Off by default: the sign-in stays in memory for this session only. On: the token is saved on this device."))
++                        .withStyle(ChatFormatting.GRAY)));
+                 footer.addChild(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
+                         .build());
+             }
+diff --git a/client/src/main/java/incari/client/modules/ModuleListScreen.java b/client/src/main/java/incari/client/modules/ModuleListScreen.java
+index 945cfdf..142ecd8 100644
+--- a/client/src/main/java/incari/client/modules/ModuleListScreen.java
++++ b/client/src/main/java/incari/client/modules/ModuleListScreen.java
+@@ -1,6 +1,7 @@
+ package incari.client.modules;
+ 
+ import incari.client.cosmetics.WardrobeScreen;
++import incari.client.net.ServerVersions;
+ import incari.client.ui.GuiPreset;
+ import incari.client.ui.Icons;
+ import incari.client.ui.Logo;
+@@ -106,7 +107,7 @@ final class ModuleListScreen extends Screen {
+         int bottom = panelY + panelHeight - 8 - Theme.CONTROL_HEIGHT;
+         // On a short screen (GUI scale 3 or 4 on a small window) the entries close up so the
+         // categories don't run into the Theme, GUI and Profile lines.
+-        int step = y + counts.size() * (ENTRY + 2) + ENTRY + 2 <= bottom - 3 * (ENTRY + 2) ? ENTRY + 2 : ENTRY;
++        int step = y + counts.size() * (ENTRY + 2) + ENTRY + 2 <= bottom - 4 * (ENTRY + 2) ? ENTRY + 2 : ENTRY;
+         addRenderableWidget(new Entry(
+                 Component.literal(Lang.tr("All")),
+                 String.valueOf(listed),
+@@ -130,7 +131,16 @@ final class ModuleListScreen extends Screen {
+                     () -> category == each,
+                     () -> choose(each)));
+         }
+-        // The theme is the client's, not a module: a line here, like the GUI preset.
++        // ViaVersion and the theme aren't modules: lines here, like the GUI preset. The ViaVersion
++        // entry opens the existing Via menu for the current or last server.
++        addRenderableWidget(new Entry(
++                Component.literal(Lang.tr("ViaVersion")),
++                ServerVersions.menuLabel(),
++                x,
++                bottom - 4 * step,
++                entryWidth,
++                () -> false,
++                () -> ServerVersions.openMenu(this)));
+         Module theme = system.module("theme");
+         if (theme != null) {
+             addRenderableWidget(new Entry(
+diff --git a/client/src/main/java/incari/client/net/FeaturedServers.java b/client/src/main/java/incari/client/net/FeaturedServers.java
+index 3d3c99e..7e6bbfa 100644
+--- a/client/src/main/java/incari/client/net/FeaturedServers.java
++++ b/client/src/main/java/incari/client/net/FeaturedServers.java
+@@ -46,18 +46,26 @@ public final class FeaturedServers {
+     /** A featured server: what the list calls it and where it is. */
+     record Entry(String name, String address) {}
+ 
+-    /** The built-in list, or the service's if it named one. */
++    /** The built-in list first, then any the service named that it does not have. */
+     static List<Entry> entries() {
++        List<Entry> entries = new ArrayList<>(parse(IncariBuild.FEATURED));
+         OnlineService online = IncariOnline.service();
+         List<OnlineService.Featured> named = online.featuredServers();
+         if (named != null) {
+-            List<Entry> entries = new ArrayList<>();
+             for (OnlineService.Featured server : named) {
+-                entries.add(new Entry(server.name(), server.address()));
++                boolean known = false;
++                for (Entry entry : entries) {
++                    if (entry.address().equalsIgnoreCase(server.address())) {
++                        known = true;
++                        break;
++                    }
++                }
++                if (!known) {
++                    entries.add(new Entry(server.name(), server.address()));
++                }
+             }
+-            return entries;
+         }
+-        return parse(IncariBuild.FEATURED);
++        return entries;
+     }
+ 
+     /** {@code incari.featured}'s "name|address" entries, joined by ";"; malformed ones left out. */
+diff --git a/client/src/main/java/incari/client/net/ServerConnections.java b/client/src/main/java/incari/client/net/ServerConnections.java
+index 62d086c..3fec6fe 100644
+--- a/client/src/main/java/incari/client/net/ServerConnections.java
++++ b/client/src/main/java/incari/client/net/ServerConnections.java
+@@ -350,8 +350,9 @@ public final class ServerConnections {
+             // Via is off (ADR 0071): nothing to work out.
+             return gameProtocol();
+         }
+-        if (server.incariVersion != ServerVersions.AUTO && ServerVersions.isCompatible(server.incariVersion)) {
+-            return server.incariVersion;
++        int chosen = ServerVersions.choiceFor(server);
++        if (chosen != ServerVersions.AUTO && ServerVersions.isCompatible(chosen)) {
++            return chosen;
+         }
+         int learned = VersionRetry.learned(server.ip);
+         if (learned >= 0 && ServerVersions.isCompatible(learned)) {
+diff --git a/client/src/main/java/incari/client/net/ServerVersions.java b/client/src/main/java/incari/client/net/ServerVersions.java
+index d2c4cb8..56e9ebd 100644
+--- a/client/src/main/java/incari/client/net/ServerVersions.java
++++ b/client/src/main/java/incari/client/net/ServerVersions.java
+@@ -10,6 +10,8 @@ import net.minecraft.client.Minecraft;
+ import net.minecraft.client.gui.components.Button;
+ import net.minecraft.client.gui.screens.Screen;
+ import net.minecraft.client.multiplayer.ServerData;
++import net.minecraft.client.multiplayer.resolver.ServerAddress;
++import net.minecraft.client.multiplayer.ServerList;
+ import net.minecraft.nbt.CompoundTag;
+ import net.minecraft.network.chat.Component;
+ import org.jspecify.annotations.Nullable;
+@@ -45,6 +47,9 @@ public final class ServerVersions {
+     /** A quick play join's Via choice from the page's {@code ?via=}: the address and the choice, or null. */
+     private static volatile @Nullable QuickPlayVia quickPlay;
+ 
++    /** The choice made in the right-Shift menu when no server is selected yet (for {@code java://} joins). */
++    private static int preferred = AUTO;
++
+     private record QuickPlayVia(String address, int choice) {}
+ 
+     private ServerVersions() {}
+@@ -102,9 +107,52 @@ public final class ServerVersions {
+         server.incariVersion = tag.getIntOr(TAG, OFF);
+     }
+ 
+-    /** Whether the player turned Via on for {@code server}. */
++    /** Whether Via runs for {@code server}: always for a {@code java://} address, else when turned on. */
+     public static boolean usesVia(ServerData server) {
+-        return server.incariVersion != OFF;
++        return server.incariVersion != OFF || ServerAddress.isJavaAddress(server.ip);
++    }
++
++    /** The version choice to try first for {@code server}, or {@link #AUTO} to work it out. */
++    static int choiceFor(ServerData server) {
++        if (server.incariVersion != OFF) {
++            return server.incariVersion;
++        }
++        if (ServerAddress.isJavaAddress(server.ip) && preferred != OFF && preferred != AUTO) {
++            return preferred;
++        }
++        return AUTO;
++    }
++
++    /** The choice to show for {@code server}: its own, or the menu's pick for a {@code java://} join. */
++    private static int shownChoice(@Nullable ServerData server) {
++        if (server == null) {
++            return preferred;
++        }
++        if (server.incariVersion != OFF) {
++            return server.incariVersion;
++        }
++        if (ServerAddress.isJavaAddress(server.ip)) {
++            return preferred == OFF ? AUTO : preferred;
++        }
++        return OFF;
++    }
++
++    /** The label of the right-Shift menu's ViaVersion entry. */
++    public static String menuLabel() {
++        return choiceName(shownChoice(currentServer(Minecraft.getInstance())));
++    }
++
++    private static @Nullable ServerData currentServer(Minecraft minecraft) {
++        ServerData current = minecraft.getCurrentServer();
++        if (current != null && !current.ip.isEmpty()) {
++            return current;
++        }
++        ServerConnections.Join join = ServerConnections.lastJoin();
++        return join != null ? join.server() : null;
++    }
++
++    private static String choiceName(int protocol) {
++        return protocol == OFF ? Lang.tr("Off") : protocol == AUTO ? Lang.tr("Auto") : name(protocol);
+     }
+ 
+     /**
+@@ -164,16 +212,7 @@ public final class ServerVersions {
+      * opens the list of them ({@link VersionSelectScreen}), which saves the pick into {@code server}.
+      */
+     public static Button button(ServerData server, int x, int y) {
+-        List<VersionSelectScreen.Choice> choices = new ArrayList<>();
+-        choices.add(new VersionSelectScreen.Choice(
+-                OFF,
+-                Lang.tr("Off"),
+-                Lang.format("joins as %s", SharedConstants.getCurrentVersion().name())));
+-        choices.add(new VersionSelectScreen.Choice(AUTO, Lang.tr("Auto"), Lang.tr("the server's own version")));
+-        for (IncariVia.Release release : IncariVia.releases()) {
+-            String note = release.protocol() == gameProtocol() ? Lang.tr("native") : "";
+-            choices.add(new VersionSelectScreen.Choice(release.protocol(), release.name(), note));
+-        }
++        List<VersionSelectScreen.Choice> choices = choices();
+         if (choices.stream().noneMatch(choice -> choice.protocol() == server.incariVersion)) {
+             server.incariVersion = OFF;
+         }
+@@ -191,7 +230,50 @@ public final class ServerVersions {
+         });
+     }
+ 
+-    /** The Via button, knowing its server: the edit-server screen's edit puts Wispcraft's beside it. */
++    private static List<VersionSelectScreen.Choice> choices() {
++        List<VersionSelectScreen.Choice> choices = new ArrayList<>();
++        choices.add(new VersionSelectScreen.Choice(
++                OFF,
++                Lang.tr("Off"),
++                Lang.format("joins as %s", SharedConstants.getCurrentVersion().name())));
++        choices.add(new VersionSelectScreen.Choice(AUTO, Lang.tr("Auto"), Lang.tr("the server's own version")));
++        for (IncariVia.Release release : IncariVia.releases()) {
++            String note = release.protocol() == gameProtocol() ? Lang.tr("native") : "";
++            choices.add(new VersionSelectScreen.Choice(release.protocol(), release.name(), note));
++        }
++        return choices;
++    }
++
++    /**
++     * The right-Shift menu's ViaVersion entry: opens the existing ViaVersion menu for the current or
++     * last server, and saves the pick with that server. With no server yet, the pick is used for
++     * the next {@code java://} join.
++     */
++    public static void openMenu(Screen parent) {
++        Minecraft minecraft = Minecraft.getInstance();
++        ServerData server = currentServer(minecraft);
++        minecraft.gui.setScreen(new VersionSelectScreen(parent, choices(), shownChoice(server), protocol -> {
++            if (server == null) {
++                preferred = protocol;
++                return;
++            }
++            boolean java = ServerAddress.isJavaAddress(server.ip);
++            int applied = java && protocol == OFF ? AUTO : protocol;
++            preferred = applied;
++            server.incariVersion = applied;
++            if (!FeaturedServers.is(server)) {
++                ServerList list = new ServerList(minecraft);
++                list.load();
++                ServerData saved = list.get(server.ip);
++                if (saved != null) {
++                    saved.incariVersion = applied;
++                    list.save();
++                }
++            }
++        }));
++    }
++
++    /** The Via button, knowing its server: the edit-server screen's edit puts RealJE's beside it. */
+     static final class VersionButton extends Button.Plain {
+ 
+         /** Its width as the game's layout places it: a whole row. */
+@@ -210,7 +292,6 @@ public final class ServerVersions {
+     }
+ 
+     private static Component label(int protocol) {
+-        String choice = protocol == OFF ? Lang.tr("Off") : protocol == AUTO ? Lang.tr("Auto") : name(protocol);
+-        return Component.literal(Lang.format("Via: %s", choice));
++        return Component.literal(Lang.format("Via: %s", choiceName(protocol)));
+     }
+ }
+diff --git a/client/src/main/java/incari/client/net/WispChoice.java b/client/src/main/java/incari/client/net/WispChoice.java
+index 84fadde..fc1915d 100644
+--- a/client/src/main/java/incari/client/net/WispChoice.java
++++ b/client/src/main/java/incari/client/net/WispChoice.java
+@@ -1,16 +1,45 @@
+ package incari.client.net;
+ 
++import java.net.URI;
++import java.util.Locale;
++
+ /**
+- * A server's Wispcraft choice, saved with it ({@link WispServers}): whether to join it through a Wisp
+- * proxy, and which. The proxy is kept while it's off, so turning it back on finds it again.
++ * A server's RealJE choice, saved with it ({@link WispServers}): whether to join it through our
++ * Wisp relay, and which relay URL. The relay is kept while it's off, so turning it back on finds
++ * it again.
+  *
+- * @param on whether the server is joined through the proxy
+- * @param proxy the proxy's {@code ws://} or {@code wss://} URL
++ * @param on whether the server is joined through the relay
++ * @param proxy the relay's {@code ws://} or {@code wss://} URL
+  */
+ public record WispChoice(boolean on, String proxy) {
+ 
+-    /** Wispcraft's own default proxy, run by Mercury Workshop. */
+-    public static final String DEFAULT_PROXY = "wss://anura.pro/";
++    /** Our own relay on the Oracle server. No public relay is used by default. */
++    public static final String DEFAULT_PROXY = "wss://147.224.217.220.nip.io/wisp/";
+ 
+     public static final WispChoice OFF = new WispChoice(false, DEFAULT_PROXY);
++
++    /** Whether {@code proxy} names a public relay that RealJE must not use. */
++    public static boolean isPublicRelay(String proxy) {
++        URI uri;
++        try {
++            uri = URI.create(proxy.strip());
++        } catch (IllegalArgumentException e) {
++            return false;
++        }
++        String host = uri.getHost();
++        if (host == null) {
++            return false;
++        }
++        String lower = host.toLowerCase(Locale.ROOT);
++        return lower.equals("anura.pro") || lower.endsWith(".anura.pro") || lower.equals("wispcraft.dev");
++    }
++
++    /** {@code proxy} if it's a usable, non-public relay URL; else our default relay. */
++    public static String allowedOrDefault(String proxy) {
++        String text = proxy.strip();
++        if (text.isEmpty() || isPublicRelay(text)) {
++            return DEFAULT_PROXY;
++        }
++        return text;
++    }
+ }
+diff --git a/client/src/main/java/incari/client/net/WispScreen.java b/client/src/main/java/incari/client/net/WispScreen.java
+index a06bcdd..c847f06 100644
+--- a/client/src/main/java/incari/client/net/WispScreen.java
++++ b/client/src/main/java/incari/client/net/WispScreen.java
+@@ -18,8 +18,9 @@ import net.minecraft.network.chat.Component;
+ import org.jspecify.annotations.Nullable;
+ 
+ /**
+- * A server's Wispcraft choice ({@link WispServers}), opened from the edit-server screen: on or off,
+- * and the proxy. Done saves both; it waits for a proxy that's a {@code ws://} or {@code wss://} URL.
++ * A server's RealJE choice ({@link WispServers}), opened from the edit-server screen: on or off,
++ * and the relay URL. Done saves both; it waits for a relay that's a {@code ws://} or {@code wss://}
++ * URL and isn't a public relay.
+  *
+  * <p>English only for now; Incari's screens don't have language files yet.
+  */
+@@ -39,7 +40,7 @@ final class WispScreen extends Screen {
+     private @Nullable Button done;
+ 
+     WispScreen(Screen parent, WispChoice initial, Consumer<WispChoice> onDone) {
+-        super(Component.literal("Wispcraft"));
++        super(Component.literal("RealJE"));
+         this.parent = parent;
+         this.on = initial.on();
+         this.proxy = initial.proxy();
+@@ -55,7 +56,7 @@ final class WispScreen extends Screen {
+         contents.addChild(new MultiLineTextWidget(
+                         Component.literal(
+                                 Lang.tr(
+-                                        "Joins this Java server (host:port) through a Wisp proxy, so a browser can reach it. Everything sent to the server passes through the proxy.")),
++                                        "Joins this Java server (host:port) through RealJE, our Wisp relay, so a browser can reach it. Everything sent to the server passes through the relay, but the relay can't read your sign-in.")),
+                         this.font)
+                 .setMaxWidth(Math.min(TEXT_WIDTH, this.width - 20))
+                 .setMaxRows(3)
+@@ -66,21 +67,29 @@ final class WispScreen extends Screen {
+                         0,
+                         WIDTH,
+                         Theme.CONTROL_HEIGHT,
+-                        Component.literal("Wispcraft"),
++                        Component.literal("RealJE"),
+                         (button, value) -> on = value));
+-        contents.addChild(new StringWidget(Component.literal(Lang.tr("Wisp proxy")), this.font));
++        contents.addChild(new StringWidget(Component.literal(Lang.tr("RealJE relay")), this.font));
+         EditBox field = contents.addChild(
+-                Ui.textField(this.font, Component.literal(Lang.tr("Wisp proxy")), WIDTH, MAX_PROXY_LENGTH));
++                Ui.textField(this.font, Component.literal(Lang.tr("RealJE relay")), WIDTH, MAX_PROXY_LENGTH));
+         field.setValue(proxy);
+         field.setHint(Component.literal(WispChoice.DEFAULT_PROXY).withStyle(EditBox.SEARCH_HINT_STYLE));
+         field.setResponder(text -> {
+             proxy = text;
+             updateDone();
+         });
++        contents.addChild(new MultiLineTextWidget(
++                        Component.literal(
++                                        Lang.tr("Uses our relay by default. Public relays such as anura.pro are blocked."))
++                                .withStyle(net.minecraft.ChatFormatting.GRAY),
++                        this.font)
++                .setMaxWidth(Math.min(TEXT_WIDTH, this.width - 20))
++                .setMaxRows(2)
++                .setCentered(true));
+ 
+         LinearLayout footer = layout.addToFooter(LinearLayout.horizontal().spacing(8));
+         done = footer.addChild(Button.builder(CommonComponents.GUI_DONE, button -> {
+-                    onDone.accept(new WispChoice(on, proxyOrDefault()));
++                    onDone.accept(new WispChoice(on, WispChoice.allowedOrDefault(proxyOrDefault())));
+                     onClose();
+                 })
+                 .build());
+@@ -97,7 +106,7 @@ final class WispScreen extends Screen {
+         layout.arrangeElements();
+     }
+ 
+-    /** The proxy typed, or Wispcraft's default for an empty field. */
++    /** The relay typed, or our default for an empty field. */
+     private String proxyOrDefault() {
+         String typed = proxy.strip();
+         return typed.isEmpty() ? WispChoice.DEFAULT_PROXY : typed;
+@@ -106,7 +115,8 @@ final class WispScreen extends Screen {
+     private void updateDone() {
+         Button button = done;
+         if (button != null) {
+-            button.active = WebSocketUrl.tryParse(proxyOrDefault()) != null;
++            String candidate = proxyOrDefault();
++            button.active = WebSocketUrl.tryParse(candidate) != null && !WispChoice.isPublicRelay(candidate);
+         }
+     }
+ 
+diff --git a/client/src/main/java/incari/client/net/WispServers.java b/client/src/main/java/incari/client/net/WispServers.java
+index af0c1a9..f0aa819 100644
+--- a/client/src/main/java/incari/client/net/WispServers.java
++++ b/client/src/main/java/incari/client/net/WispServers.java
+@@ -23,10 +23,11 @@ import net.minecraft.network.chat.Component;
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
+ 
+-/**
+- * Wispcraft: joining a Java server through a Wisp proxy ({@code incari.net.wisp}), which opens the
+- * server's TCP port for a page that only has WebSockets. Each server in the list has the choice,
+- * saved with it and set beside its version on the edit-server screen.
++    /**
++     * RealJE: joining a Java server through our Wisp relay ({@code incari.net.wisp}), which opens
++     * the server's TCP port for a page that only has WebSockets. Each server in the list has the
++     * choice, saved with it and set beside its version on the edit-server screen. A {@code java://}
++     * address always uses the relay; public relays are blocked.
+  *
+  * <p>The connect screen and the server list's pinger say which server they're about to reach
+  * ({@link #route}) on their thread; the resolver hook, called next on the same thread, then gives
+@@ -58,8 +59,21 @@ public final class WispServers {
+ 
+     /** {@code ServerData.read}. */
+     public static void read(ServerData server, CompoundTag tag) {
+-        server.incariWisp =
+-                new WispChoice(tag.getBooleanOr(TAG_ON, false), tag.getStringOr(TAG_PROXY, WispChoice.DEFAULT_PROXY));
++        server.incariWisp = new WispChoice(
++                tag.getBooleanOr(TAG_ON, false),
++                WispChoice.allowedOrDefault(tag.getStringOr(TAG_PROXY, WispChoice.DEFAULT_PROXY)));
++    }
++
++    /**
++     * The choice actually used for {@code server}: a {@code java://} address always goes through our
++     * relay, and a blocked public relay URL is replaced by our own.
++     */
++    public static WispChoice effective(ServerData server) {
++        WispChoice choice = server.incariWisp;
++        if (ServerAddress.isJavaAddress(server.ip)) {
++            return new WispChoice(true, WispChoice.allowedOrDefault(choice.proxy()));
++        }
++        return choice.on() ? new WispChoice(true, WispChoice.allowedOrDefault(choice.proxy())) : choice;
+     }
+ 
+     /**
+@@ -68,8 +82,9 @@ public final class WispServers {
+      * pinger thread that reaches other servers next doesn't keep it.
+      */
+     public static void route(ServerData server) {
+-        if (server.incariWisp.on()) {
+-            ROUTE.set(server.incariWisp);
++        WispChoice choice = effective(server);
++        if (choice.on()) {
++            ROUTE.set(choice);
+         } else {
+             ROUTE.remove();
+         }
+@@ -92,7 +107,7 @@ public final class WispServers {
+         if (!check.isAllowed(address)) {
+             return Optional.empty();
+         }
+-        WebSocketUrl proxy = WebSocketUrl.tryParse(choice.proxy());
++        WebSocketUrl proxy = WebSocketUrl.tryParse(WispChoice.allowedOrDefault(choice.proxy()));
+         if (proxy == null) {
+             LOGGER.warn("Not a Wisp proxy URL: {}", choice.proxy());
+             return Optional.empty();
+@@ -123,7 +138,7 @@ public final class WispServers {
+     }
+ 
+     /**
+-     * The edit-server screen's edit: halves the version button, and puts the Wispcraft button
++     * The edit-server screen's edit: halves the version button, and puts the RealJE button
+      * beside it.
+      */
+     public static void editServerScreen(EditedScreen<ManageServerScreen> edited) {
+@@ -166,24 +181,28 @@ public final class WispServers {
+         Path folder = Minecraft.getInstance().gameDirectory.toPath().resolve("incari");
+         WispChoice initial = SavedWispProxy.initial(server.incariWisp, SavedWispProxy.load(folder));
+         return new WispScreen(parent, initial, choice -> {
+-            server.incariWisp = choice;
+-            SavedWispProxy.save(folder, choice.proxy());
++            WispChoice allowed = new WispChoice(choice.on(), WispChoice.allowedOrDefault(choice.proxy()));
++            server.incariWisp = allowed;
++            SavedWispProxy.save(folder, allowed.proxy());
+             onDone.run();
+         });
+     }
+ 
+     /**
+-     * The proxy Microsoft sign-in goes through in a browser (ADR 0070): the one the player last
+-     * entered, or Wispcraft's default. It carries only TLS, so it can't read the sign-in.
++     * The relay Microsoft sign-in goes through in a browser (ADR 0070): our relay, or the one the
++     * player last entered if it isn't a public relay. It carries only TLS, so it can't read the
++     * sign-in.
+      */
+     public static WebSocketUrl signInProxy() {
+         Path folder = Minecraft.getInstance().gameDirectory.toPath().resolve("incari");
+-        WebSocketUrl saved = WebSocketUrl.tryParse(SavedWispProxy.load(folder));
+-        return saved != null ? saved : WebSocketUrl.parse(WispChoice.DEFAULT_PROXY);
++        String saved = SavedWispProxy.load(folder);
++        String chosen = WispChoice.allowedOrDefault(saved == null ? WispChoice.DEFAULT_PROXY : saved);
++        WebSocketUrl parsed = WebSocketUrl.tryParse(chosen);
++        return parsed != null ? parsed : WebSocketUrl.parse(WispChoice.DEFAULT_PROXY);
+     }
+ 
+     // Literal English until Incari has its own language files.
+     private static Component label(WispChoice choice) {
+-        return Component.literal(choice.on() ? Lang.tr("Wispcraft: On") : Lang.tr("Wispcraft: Off"));
++        return Component.literal(choice.on() ? Lang.tr("RealJE: On") : Lang.tr("RealJE: Off"));
+     }
+ }
+diff --git a/client/src/main/java/net/minecraft/client/multiplayer/resolver/ServerAddress.java b/client/src/main/java/net/minecraft/client/multiplayer/resolver/ServerAddress.java
+index ed0d610..a8a86ae 100644
+--- a/client/src/main/java/net/minecraft/client/multiplayer/resolver/ServerAddress.java
++++ b/client/src/main/java/net/minecraft/client/multiplayer/resolver/ServerAddress.java
+@@ -17,6 +17,7 @@ public final class ServerAddress {
+ 
+     private static final Logger LOGGER = LogUtils.getLogger();
+     private static final int DEFAULT_PORT = 25565;
++    private static final String JAVA_SCHEME = "java://";
+     private static final ServerAddress INVALID = new ServerAddress("server.invalid", DEFAULT_PORT);
+ 
+     /** The TCP host and port; for a WebSocket address, the URL's, kept for the game's callers. */
+@@ -72,11 +73,39 @@ public final class ServerAddress {
+         return this.webSocket;
+     }
+ 
++    /** Whether {@code input} is a {@code java://host[:port]} address for a real Java server. */
++    public static boolean isJavaAddress(final @Nullable String input) {
++        return input != null
++                && input.regionMatches(true, 0, JAVA_SCHEME, 0, JAVA_SCHEME.length())
++                && input.length() > JAVA_SCHEME.length();
++    }
++
++    /** {@code input} without a leading {@code java://}. */
++    private static String withoutJavaScheme(final String input) {
++        return isJavaAddress(input) ? input.substring(JAVA_SCHEME.length()) : input;
++    }
++
+     /** Reads an address as typed; an address that can't be read becomes a harmless invalid one. */
+     public static ServerAddress parseString(final @Nullable String input) {
+         if (input == null) {
+             return INVALID;
+         }
++        if (isJavaAddress(input)) {
++            String rest = withoutJavaScheme(input).strip();
++            if (rest.isEmpty() || WebSocketUrl.isWebSocketUrl(rest)) {
++                return INVALID;
++            }
++            try {
++                HostAndPort parsed = HostAndPort.fromString(rest).withDefaultPort(DEFAULT_PORT);
++                if (parsed.getHost().isEmpty()) {
++                    return INVALID;
++                }
++                return new ServerAddress(parsed);
++            } catch (IllegalArgumentException e) {
++                LOGGER.info("Failed to parse Java address {}: {}", input, e.getMessage());
++                return INVALID;
++            }
++        }
+         if (WebSocketUrl.isWebSocketUrl(input)) {
+             try {
+                 return new ServerAddress(WebSocketUrl.parse(input));
+@@ -102,8 +131,15 @@ public final class ServerAddress {
+         if (WebSocketUrl.isWebSocketUrl(input)) {
+             return WebSocketUrl.tryParse(input) != null;
+         }
++        String text = input;
++        if (isJavaAddress(input)) {
++            text = withoutJavaScheme(input).strip();
++            if (text.isEmpty() || WebSocketUrl.isWebSocketUrl(text)) {
++                return false;
++            }
++        }
+         try {
+-            String host = HostAndPort.fromString(input).getHost();
++            String host = HostAndPort.fromString(text).getHost();
+             if (host.isEmpty()) {
+                 return false;
+             }
+diff --git a/client/src/test/java/incari/client/profile/PlayerNameTest.java b/client/src/test/java/incari/client/profile/PlayerNameTest.java
+index 860fd0a..fb4f8d9 100644
+--- a/client/src/test/java/incari/client/profile/PlayerNameTest.java
++++ b/client/src/test/java/incari/client/profile/PlayerNameTest.java
+@@ -33,6 +33,7 @@ class PlayerNameTest {
+         MicrosoftAccount account = new MicrosoftAccount(
+                 "Notch", "069a79f444e94726a5befca90e38aaf5", "mc-token", Long.MAX_VALUE, "refresh");
+         Files.writeString(gameDirectory.resolve("incari/microsoft-account.json"), account.toJson());
++        Files.writeString(gameDirectory.resolve("incari/remember-microsoft.txt"), "on\n");
+     }
+ 
+     @Test
+diff --git a/incari.properties b/incari.properties
+index 6edfc01..b69849c 100644
+--- a/incari.properties
++++ b/incari.properties
+@@ -2,7 +2,7 @@
+ # these hashes, so every machine decompiles the exact same bytes and the patches apply
+ # everywhere. Update all three lines together when moving to a new drop.
+ minecraft.version=26.3
+-minecraft.versionJson.sha1=1b9e8c024b5f63994b6fe842d1adec0ea25bc264
++minecraft.versionJson.sha1=8a56e718e635b6285e362744be29149f3402cc6c
+ minecraft.client.sha1=e877b6a07acd633fb3bb475002175cec036e7b87
+ 
+ # The Incari online service's WebSocket URL (ADR 0058), built into the client; empty turns accounts
+@@ -18,7 +18,7 @@ incari.repository=https://github.com/incari-client/incari-client
+ # The servers pinned atop the server list, marked Sponsored, that players can't delete (ADR 0062):
+ # "name|address" entries joined by ";". The online service's hello may replace them for a run. Empty
+ # for none (a self-hosted build may want its own).
+-incari.featured=Carrotcraft|wss://eagler.carrot-craft.org
++incari.featured=Unlimited SMP|wss://unlimitedsmp.dedyn.io;Carrotcraft|wss://eagler.carrot-craft.org
+ 
+ # The experimental Rust build (ADR 0068): Horizon's browser port at this commit, fetched into
+ # work/horizon and never committed, with rust/mods applied by horizon-mixins at its pinned commit
+diff --git a/patches/multiplayer/0208-show-a-hint-for-java-and-wss-server-addresses.patch b/patches/multiplayer/0208-show-a-hint-for-java-and-wss-server-addresses.patch
+new file mode 100644
+index 0000000..d253783
+--- /dev/null
++++ b/patches/multiplayer/0208-show-a-hint-for-java-and-wss-server-addresses.patch
+@@ -0,0 +1,27 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: incari-client <incari@localhost>
++Date: Fri, 25 Dec 2026 18:03:31 -0600
++Subject: [PATCH] multiplayer: Show a hint for java:// and wss:// server
++ addresses
++
++
++diff --git a/src/main/java/net/minecraft/client/gui/screens/DirectJoinServerScreen.java b/src/main/java/net/minecraft/client/gui/screens/DirectJoinServerScreen.java
++index e23da5429a637e52d2488d923295e4ed32dc465e..87457a4745d2d91cdcb0401ae9d9029ddb5ce54a 100644
++--- a/src/main/java/net/minecraft/client/gui/screens/DirectJoinServerScreen.java
+++++ b/src/main/java/net/minecraft/client/gui/screens/DirectJoinServerScreen.java
++@@ -44,2 +44,5 @@
++         this.addWidget(this.ipEdit);
+++        // Incari start: hint for Java and Eaglercraft addresses
+++        this.addRenderableWidget(new net.minecraft.client.gui.components.StringWidget(this.width / 2 - 150, 140, 300, 9, Component.literal("java://host:port = Java server. wss:// = Eaglercraft."), this.font));
+++        // Incari end
++         this.selectButton = this.addRenderableWidget(
++diff --git a/src/main/java/net/minecraft/client/gui/screens/ManageServerScreen.java b/src/main/java/net/minecraft/client/gui/screens/ManageServerScreen.java
++index ba9e0662df110be4959febba256be93d885632ac..417e8073f596a30caae4288ecaa17673f5f48ccd 100644
++--- a/src/main/java/net/minecraft/client/gui/screens/ManageServerScreen.java
+++++ b/src/main/java/net/minecraft/client/gui/screens/ManageServerScreen.java
++@@ -42,2 +42,5 @@
++         this.addWidget(this.ipEdit);
+++        // Incari start: hint for Java and Eaglercraft addresses
+++        this.addRenderableWidget(new net.minecraft.client.gui.components.StringWidget(this.width / 2 - 150, 130, 300, 9, Component.literal("java://host:port = Java server. wss:// = Eaglercraft."), this.font));
+++        // Incari end
++         this.addRenderableWidget(
+diff --git a/via/src/main/java/com/viaversion/viaversion/libs/fastutil/ints/IntSets$UnmodifiableSet.java b/via/src/main/java/com/viaversion/viaversion/libs/fastutil/ints/IntSets$UnmodifiableSet.java
+new file mode 100644
+index 0000000..e8e1e35
+--- /dev/null
++++ b/via/src/main/java/com/viaversion/viaversion/libs/fastutil/ints/IntSets$UnmodifiableSet.java
+@@ -0,0 +1,40 @@
++package com.viaversion.viaversion.libs.fastutil.ints;
++
++/** Stub for the class missing from Via's shaded fastutil jar: only its name is needed to link. */
++public class IntSets$UnmodifiableSet extends AbstractIntSet {
++    private final IntSet set;
++
++    public IntSets$UnmodifiableSet(IntSet set) {
++        this.set = set;
++    }
++
++    @Override
++    public IntIterator iterator() {
++        return set.iterator();
++    }
++
++    @Override
++    public int size() {
++        return set.size();
++    }
++
++    @Override
++    public boolean contains(int k) {
++        return set.contains(k);
++    }
++
++    @Override
++    public boolean add(int k) {
++        throw new UnsupportedOperationException();
++    }
++
++    @Override
++    public boolean remove(int k) {
++        throw new UnsupportedOperationException();
++    }
++
++    @Override
++    public void clear() {
++        throw new UnsupportedOperationException();
++    }
++}
+diff --git a/via/src/main/java/com/viaversion/viaversion/libs/fastutil/longs/LongSets$UnmodifiableSet.java b/via/src/main/java/com/viaversion/viaversion/libs/fastutil/longs/LongSets$UnmodifiableSet.java
+new file mode 100644
+index 0000000..1eb8107
+--- /dev/null
++++ b/via/src/main/java/com/viaversion/viaversion/libs/fastutil/longs/LongSets$UnmodifiableSet.java
+@@ -0,0 +1,40 @@
++package com.viaversion.viaversion.libs.fastutil.longs;
++
++/** Stub for the class missing from Via's shaded fastutil jar: only its name is needed to link. */
++public class LongSets$UnmodifiableSet extends AbstractLongSet {
++    private final LongSet set;
++
++    public LongSets$UnmodifiableSet(LongSet set) {
++        this.set = set;
++    }
++
++    @Override
++    public LongIterator iterator() {
++        return set.iterator();
++    }
++
++    @Override
++    public int size() {
++        return set.size();
++    }
++
++    @Override
++    public boolean contains(long k) {
++        return set.contains(k);
++    }
++
++    @Override
++    public boolean add(long k) {
++        throw new UnsupportedOperationException();
++    }
++
++    @Override
++    public boolean remove(long k) {
++        throw new UnsupportedOperationException();
++    }
++
++    @Override
++    public void clear() {
++        throw new UnsupportedOperationException();
++    }
++}
+diff --git a/via/src/main/java/com/viaversion/viaversion/libs/fastutil/objects/ObjectSets$UnmodifiableSet.java b/via/src/main/java/com/viaversion/viaversion/libs/fastutil/objects/ObjectSets$UnmodifiableSet.java
+new file mode 100644
+index 0000000..05eb618
+--- /dev/null
++++ b/via/src/main/java/com/viaversion/viaversion/libs/fastutil/objects/ObjectSets$UnmodifiableSet.java
+@@ -0,0 +1,41 @@
++package com.viaversion.viaversion.libs.fastutil.objects;
++
++/** Stub for the class missing from Via's shaded fastutil jar: only its name is needed to link. */
++public class ObjectSets$UnmodifiableSet<K> extends AbstractObjectSet<K> {
++    private final ObjectSet<? extends K> set;
++
++    public ObjectSets$UnmodifiableSet(ObjectSet<? extends K> set) {
++        this.set = set;
++    }
++
++    @Override
++    @SuppressWarnings("unchecked")
++    public ObjectIterator<K> iterator() {
++        return (ObjectIterator<K>) (ObjectIterator<?>) set.iterator();
++    }
++
++    @Override
++    public int size() {
++        return set.size();
++    }
++
++    @Override
++    public boolean contains(Object k) {
++        return set.contains(k);
++    }
++
++    @Override
++    public boolean add(K k) {
++        throw new UnsupportedOperationException();
++    }
++
++    @Override
++    public boolean remove(Object k) {
++        throw new UnsupportedOperationException();
++    }
++
++    @Override
++    public void clear() {
++        throw new UnsupportedOperationException();
++    }
++}
+diff --git a/via/src/main/java/com/viaversion/viaversion/libs/fastutil/objects/ReferenceSets$UnmodifiableSet.java b/via/src/main/java/com/viaversion/viaversion/libs/fastutil/objects/ReferenceSets$UnmodifiableSet.java
+new file mode 100644
+index 0000000..d897e09
+--- /dev/null
++++ b/via/src/main/java/com/viaversion/viaversion/libs/fastutil/objects/ReferenceSets$UnmodifiableSet.java
+@@ -0,0 +1,41 @@
++package com.viaversion.viaversion.libs.fastutil.objects;
++
++/** Stub for the class missing from Via's shaded fastutil jar: only its name is needed to link. */
++public class ReferenceSets$UnmodifiableSet<K> extends AbstractReferenceSet<K> {
++    private final ReferenceSet<? extends K> set;
++
++    public ReferenceSets$UnmodifiableSet(ReferenceSet<? extends K> set) {
++        this.set = set;
++    }
++
++    @Override
++    @SuppressWarnings("unchecked")
++    public ObjectIterator<K> iterator() {
++        return (ObjectIterator<K>) (ObjectIterator<?>) set.iterator();
++    }
++
++    @Override
++    public int size() {
++        return set.size();
++    }
++
++    @Override
++    public boolean contains(Object k) {
++        return set.contains(k);
++    }
++
++    @Override
++    public boolean add(K k) {
++        throw new UnsupportedOperationException();
++    }
++
++    @Override
++    public boolean remove(Object k) {
++        throw new UnsupportedOperationException();
++    }
++
++    @Override
++    public void clear() {
++        throw new UnsupportedOperationException();
++    }
++}
