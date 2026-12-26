@@ -942,41 +942,77 @@ index 945cfdf..ec3345b 100644
              wrap(font);
              graphics.text(font, title, getX() + 8, getY() + 8, Theme.TEXT, false);
 diff --git a/client/src/main/java/incari/client/net/FeaturedServers.java b/client/src/main/java/incari/client/net/FeaturedServers.java
-index 3d3c99e..7e6bbfa 100644
+index 3d3c99e..68f761a 100644
 --- a/client/src/main/java/incari/client/net/FeaturedServers.java
 +++ b/client/src/main/java/incari/client/net/FeaturedServers.java
-@@ -46,18 +46,26 @@ public final class FeaturedServers {
+@@ -1,11 +1,9 @@
+ package incari.client.net;
+ 
+ import incari.client.IncariBuild;
+-import incari.client.online.IncariOnline;
+ import incari.client.ui.RoundRects;
+ import incari.client.ui.Theme;
+ import incari.framework.lang.Lang;
+-import incari.online.OnlineService;
+ import java.util.ArrayList;
+ import java.util.Collections;
+ import java.util.List;
+@@ -24,8 +22,9 @@ import org.jspecify.annotations.Nullable;
+  * Featured servers (ADR 0062): pinned atop the server list, marked Sponsored so it's plain they're
+  * there because they're featured, and kept out of the player's own list: they can't be edited,
+  * deleted or moved, and they're never written to {@code servers.dat}, so they come back each time
+- * the list loads. The list is built in ({@code incari.featured} in incari.properties); the online
+- * service's {@code hello} can replace it for a run.
++ * the list loads. The list is built in ({@code incari.featured} in incari.properties). The online
++ * service's {@code hello} used to replace it for a run; it is ignored now, so only our own
++ * sponsored server is shown and the service can't add others.
+  *
+  * <p>Game thread.
+  */
+@@ -46,20 +45,18 @@ public final class FeaturedServers {
      /** A featured server: what the list calls it and where it is. */
      record Entry(String name, String address) {}
  
 -    /** The built-in list, or the service's if it named one. */
-+    /** The built-in list first, then any the service named that it does not have. */
++    /** The built-in list only: the online service's {@code featured} is ignored. */
      static List<Entry> entries() {
-+        List<Entry> entries = new ArrayList<>(parse(IncariBuild.FEATURED));
-         OnlineService online = IncariOnline.service();
-         List<OnlineService.Featured> named = online.featuredServers();
-         if (named != null) {
+-        OnlineService online = IncariOnline.service();
+-        List<OnlineService.Featured> named = online.featuredServers();
+-        if (named != null) {
 -            List<Entry> entries = new ArrayList<>();
-             for (OnlineService.Featured server : named) {
+-            for (OnlineService.Featured server : named) {
 -                entries.add(new Entry(server.name(), server.address()));
-+                boolean known = false;
-+                for (Entry entry : entries) {
-+                    if (entry.address().equalsIgnoreCase(server.address())) {
-+                        known = true;
-+                        break;
-+                    }
-+                }
-+                if (!known) {
-+                    entries.add(new Entry(server.name(), server.address()));
-+                }
-             }
+-            }
 -            return entries;
-         }
+-        }
 -        return parse(IncariBuild.FEATURED);
-+        return entries;
++        return new ArrayList<>(parse(IncariBuild.FEATURED));
      }
  
++    /**
++     * Sponsored servers earlier builds or the online service added, which are no longer ours to
++     * show. Copies of them that an older build saved to {@code servers.dat} are dropped on load.
++     */
++    static final List<Entry> REMOVED = List.of(
++            new Entry("Carrotcraft", "wss://eagler.carrot-craft.org"), new Entry("WebMC", "wss://play.webmc.fun"));
++
      /** {@code incari.featured}'s "name|address" entries, joined by ";"; malformed ones left out. */
+     static List<Entry> parse(String built) {
+         List<Entry> entries = new ArrayList<>();
+@@ -121,6 +118,13 @@ public final class FeaturedServers {
+     }
+ 
+     static boolean isSavedCopy(ServerData server, List<Entry> entries) {
++        if (matches(server, entries)) {
++            return true;
++        }
++        return matches(server, REMOVED);
++    }
++
++    private static boolean matches(ServerData server, List<Entry> entries) {
+         for (Entry entry : entries) {
+             if (entry.name().equals(server.name) && entry.address().equalsIgnoreCase(server.ip)) {
+                 return true;
 diff --git a/client/src/main/java/incari/client/net/ServerConnections.java b/client/src/main/java/incari/client/net/ServerConnections.java
 index 62d086c..3fec6fe 100644
 --- a/client/src/main/java/incari/client/net/ServerConnections.java
@@ -2038,7 +2074,7 @@ index 860fd0a..fb4f8d9 100644
  
      @Test
 diff --git a/incari.properties b/incari.properties
-index 6edfc01..b69849c 100644
+index 6edfc01..4086433 100644
 --- a/incari.properties
 +++ b/incari.properties
 @@ -2,7 +2,7 @@
@@ -2055,7 +2091,7 @@ index 6edfc01..b69849c 100644
  # "name|address" entries joined by ";". The online service's hello may replace them for a run. Empty
  # for none (a self-hosted build may want its own).
 -incari.featured=Carrotcraft|wss://eagler.carrot-craft.org
-+incari.featured=Unlimited SMP|wss://unlimitedsmp.dedyn.io;Carrotcraft|wss://eagler.carrot-craft.org
++incari.featured=Unlimited SMP|wss://unlimitedsmp.dedyn.io
  
  # The experimental Rust build (ADR 0068): Horizon's browser port at this commit, fetched into
  # work/horizon and never committed, with rust/mods applied by horizon-mixins at its pinned commit
@@ -2302,5 +2338,74 @@ index 0000000..d897e09
 +    @Override
 +    public void clear() {
 +        throw new UnsupportedOperationException();
++    }
++}
+diff --git a/web-classlib/src/main/java/incari/classlib/additions/java/nio/charset/CharsetAdditions.java b/web-classlib/src/main/java/incari/classlib/additions/java/nio/charset/CharsetAdditions.java
+new file mode 100644
+index 0000000..4ca93ee
+--- /dev/null
++++ b/web-classlib/src/main/java/incari/classlib/additions/java/nio/charset/CharsetAdditions.java
+@@ -0,0 +1,63 @@
++package incari.classlib.additions.java.nio.charset;
++
++import incari.classlib.Replaces;
++import java.nio.charset.Charset;
++import java.nio.charset.IllegalCharsetNameException;
++import java.nio.charset.StandardCharsets;
++import java.nio.charset.UnsupportedCharsetException;
++
++/**
++ * {@code java.nio.charset.Charset.forName}: TeaVM's charsets carry no aliases, so the JDK's alias
++ * names were refused. The login handshake hashes the server id as {@code "ISO_8859_1"}, and code
++ * elsewhere asks for {@code "UTF8"}, {@code "latin1"} and the like; each alias the JDK gives the
++ * six charsets TeaVM has resolves to that charset here.
++ */
++public final class CharsetAdditions {
++
++    private CharsetAdditions() {}
++
++    /** Resolves a charset name or one of its JDK aliases, as the JDK's {@code Charset.forName}. */
++    @Replaces
++    public static Charset forName(String charsetName) {
++        if (charsetName == null) {
++            throw new IllegalArgumentException("charsetName is null");
++        }
++        if (!isLegalName(charsetName)) {
++            throw new IllegalCharsetNameException(charsetName);
++        }
++        // Teavm's names are compared without case, dashes or underscores: "ISO_8859_1" is "ISO88591".
++        StringBuilder key = new StringBuilder(charsetName.length());
++        for (int i = 0; i < charsetName.length(); i++) {
++            char c = Character.toUpperCase(charsetName.charAt(i));
++            if (c != '-' && c != '_') {
++                key.append(c);
++            }
++        }
++        return switch (key.toString()) {
++            case "UTF8", "UNICODE11UTF8" -> StandardCharsets.UTF_8;
++            case "USASCII", "ASCII", "ISO646US", "CP367", "IBM367", "CSASCII" -> StandardCharsets.US_ASCII;
++            case "ISO88591", "819", "CP819", "IBM819", "LATIN1", "L1", "CSISOLATIN1" -> StandardCharsets.ISO_8859_1;
++            case "UTF16", "UNICODE" -> StandardCharsets.UTF_16;
++            case "UTF16BE", "XUTF16BE" -> StandardCharsets.UTF_16BE;
++            case "UTF16LE", "XUTF16LE" -> StandardCharsets.UTF_16LE;
++            default -> throw new UnsupportedCharsetException(charsetName);
++        };
++    }
++
++    /** A charset name's characters as the JDK allows them: a letter or digit first, then more. */
++    private static boolean isLegalName(String name) {
++        if (name.isEmpty()) {
++            return false;
++        }
++        for (int i = 0; i < name.length(); i++) {
++            char c = name.charAt(i);
++            boolean letterOrDigit = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
++            if (i == 0
++                    ? !letterOrDigit
++                    : !(letterOrDigit || c == '-' || c == '+' || c == ':' || c == '.' || c == '_')) {
++                return false;
++            }
++        }
++        return true;
 +    }
 +}
