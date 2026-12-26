@@ -1,6 +1,6 @@
 {
  "format": 2,
- "id": "a6ecbabfa26b78bd812b2773e98c79bb1dc4b92b5d28a924836141243dfab382",
+ "id": "d7bf0828961a98fa9f7fb5078c29284b0c1db72eb56d17d0a5c3ed739b0113c2",
  "game": "26.3",
  "release": true,
  "fast": {
@@ -22,8 +22,8 @@
   },
   {
    "path": "incari-fast.wasm",
-   "size": 69414798,
-   "sha256": "77071cf2e6f95717b42378f36c939b7489f41b96940cf0543086eed410f09f60"
+   "size": 69216237,
+   "sha256": "88f0b1e06ae03c592e9863dafbea6a0218bf60dc6c528799fd18a53825135c8a"
   },
   {
    "path": "mesher.wasm",

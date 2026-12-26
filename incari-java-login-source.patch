@@ -266,6 +266,122 @@ index 8feb2ac..8049268 100644
          // The sidebar's mark, and the lines between the columns.
          Icons.HANGER.draw(graphics, panelX + 10, panelY + 10, 13, Theme.TEXT);
          // Spaced out where the word fits beside the mark, closer or cut where it's long (some
+diff --git a/client/src/main/java/incari/client/eagler/PauseMenuHooks.java b/client/src/main/java/incari/client/eagler/PauseMenuHooks.java
+index 055b2e1..7d7ad9c 100644
+--- a/client/src/main/java/incari/client/eagler/PauseMenuHooks.java
++++ b/client/src/main/java/incari/client/eagler/PauseMenuHooks.java
+@@ -1,35 +1,23 @@
+ package incari.client.eagler;
+ 
+-import incari.client.settings.IncariSettingsScreen;
+-import incari.client.ui.Icons;
+-import incari.client.ui.Ui;
+ import java.util.function.Consumer;
+-import net.minecraft.client.Minecraft;
+ import net.minecraft.client.gui.components.AbstractWidget;
+ import net.minecraft.client.gui.components.Renderable;
+ import net.minecraft.client.gui.layouts.GridLayout;
+ import net.minecraft.client.gui.screens.Screen;
+ 
+ /**
+- * What Incari adds to the pause menu: Incari Settings' button, an Eagler server's own buttons and
+- * icons, and voice chat.
++ * What Incari adds to the pause menu: an Eagler server's own buttons and icons, and voice chat.
+  */
+ public final class PauseMenuHooks {
+ 
+     private PauseMenuHooks() {}
+ 
+     /**
+-     * {@code PauseScreen}, in the button grid below the row of icon buttons: Incari Settings, with
+-     * Incari's badge (everything else of Incari's is behind it), then the server's own buttons.
++     * {@code PauseScreen}, in the button grid below the row of icon buttons: the server's own
++     * buttons.
+      */
+     public static void addButtons(GridLayout.RowHelper row) {
+-        row.addChild(
+-                Ui.menuButton(IncariSettingsScreen.title(), Icons.INCARI, 204, () -> {
+-                            Minecraft minecraft = Minecraft.getInstance();
+-                            minecraft.gui.setScreen(new IncariSettingsScreen(minecraft.gui.screen()));
+-                        })
+-                        .centered(),
+-                2);
+         ServerPauseMenu.addButtons(row);
+     }
+ 
+diff --git a/client/src/main/java/incari/client/look/LoadingLook.java b/client/src/main/java/incari/client/look/LoadingLook.java
+index 2809a45..695d7c4 100644
+--- a/client/src/main/java/incari/client/look/LoadingLook.java
++++ b/client/src/main/java/incari/client/look/LoadingLook.java
+@@ -3,7 +3,6 @@ package incari.client.look;
+ import com.mojang.blaze3d.platform.NativeImage;
+ import com.mojang.blaze3d.systems.RenderSystem;
+ import com.mojang.renderpearl.api.textures.FilterMode;
+-import incari.client.ui.Logo;
+ import incari.client.ui.MenuBackdrop;
+ import incari.client.ui.RoundRects;
+ import incari.client.ui.Theme;
+@@ -17,14 +16,14 @@ import net.minecraft.util.Util;
+ import org.jspecify.annotations.Nullable;
+ 
+ /**
+- * The loading screen in the client's look: the menus' photo ({@link MenuBackdrop}), Incari's mark
+- * in a soft glow, and a loading bar drawn as the mark's comet, an ice-blue trail with a bright head.
++ * The loading screen in the client's look: the menus' photo ({@link MenuBackdrop}) and a loading bar
++ * drawn as a comet, an ice-blue trail with a bright head.
+  * The game's {@code LoadingOverlay} stays the overlay and keeps its timing (when it fades in and
+  * out); two hooks hand its backdrop and its logo and bar over to this.
+  *
+  * <p>It draws during the first resource reload, so it uses nothing a reload loads: no text (the
+- * fonts aren't there yet), only the photo and the mark, read from the class path, and the look's
+- * painted shapes. The same screen starts the title, so the fade out into it changes nothing behind.
++ * fonts aren't there yet), only the photo and the look's painted shapes. The same screen starts
++ * the title, so the fade out into it changes nothing behind.
+  *
+  * <p>Render thread.
+  */
+@@ -65,9 +64,8 @@ public final class LoadingLook {
+     }
+ 
+     /**
+-     * {@code LoadingOverlay}'s logo and bar: the mark at {@code markAlpha} (0 to 1) and the bar
+-     * toward {@code progress} (0 to 1) at {@code barAlpha}, for {@code owner}, the overlay. Returns
+-     * true: the game's logo and bar are left out.
++     * {@code LoadingOverlay}'s bar: toward {@code progress} (0 to 1) at {@code barAlpha}, for
++     * {@code owner}, the overlay. Returns true: the game's logo and bar are left out.
+      */
+     @SuppressWarnings("ReferenceEquality") // the overlay object, not an equal one
+     public static boolean content(
+@@ -85,27 +83,9 @@ public final class LoadingLook {
+         shown = Math.max(shown, shown + (Math.max(0, Math.min(1, progress)) - shown) * step);
+         shownAt = now;
+ 
+-        int scale = Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
+-        // A quarter of the screen's smaller side, at most the mark's 256 source pixels.
+-        int size = Math.max(24, Math.min(Math.min(width, height) / 4, 256 / scale));
+-        int gap = Math.max(14, size / 4);
+-        int top = (height - size - gap - BAR_HEIGHT) / 2;
+-        int markX = (width - size) / 2;
+-        if (markAlpha > 0.0F) {
+-            // A soft round glow behind the mark, half again its size.
+-            RoundRects.pixels(graphics);
+-            glow(
+-                    graphics,
+-                    (markX + size / 2) * scale,
+-                    (top + size / 2) * scale,
+-                    size * scale * 3 / 2,
+-                    ARGB.multiplyAlpha(Theme.ACCENT & 0x8CFFFFFF, markAlpha));
+-            graphics.pose().popMatrix();
+-            Logo.draw(graphics, markX, top, size, markAlpha);
+-        }
+         if (barAlpha > 0.0F) {
+-            int barWidth = Math.max(size, Math.min(240, width * 2 / 5));
+-            bar(graphics, (width - barWidth) / 2, top + size + gap, barWidth, barAlpha, now);
++            int barWidth = Math.max(24, Math.min(240, width * 2 / 5));
++            bar(graphics, (width - barWidth) / 2, (height - BAR_HEIGHT) / 2, barWidth, barAlpha, now);
+         }
+         return true;
+     }
 diff --git a/client/src/main/java/incari/client/look/Looks.java b/client/src/main/java/incari/client/look/Looks.java
 index 175d244..c0d3635 100644
 --- a/client/src/main/java/incari/client/look/Looks.java
@@ -286,6 +402,18 @@ index 175d244..c0d3635 100644
          ScreenEdits.edit(JoinMultiplayerScreen.class, RelayScreen::fitRow);
          ScreenEdits.edit(ManageServerScreen.class, WispServers::editServerScreen);
          ScreenEdits.edit(DirectJoinServerScreen.class, DirectJoinVia::edit);
+diff --git a/client/src/main/java/incari/client/look/MenuIcons.java b/client/src/main/java/incari/client/look/MenuIcons.java
+index bbd46f2..14467b9 100644
+--- a/client/src/main/java/incari/client/look/MenuIcons.java
++++ b/client/src/main/java/incari/client/look/MenuIcons.java
+@@ -15,7 +15,6 @@ final class MenuIcons {
+             case "palette" -> Icons.PALETTE;
+             case "grid" -> Icons.GRID;
+             case "layout" -> Icons.LAYOUT;
+-            case "incari" -> Icons.INCARI;
+             default -> null;
+         };
+     }
 diff --git a/client/src/main/java/incari/client/look/TitleLook.java b/client/src/main/java/incari/client/look/TitleLook.java
 index be74a1a..da166bb 100644
 --- a/client/src/main/java/incari/client/look/TitleLook.java
@@ -816,10 +944,10 @@ index ca91a90..3951544 100644
      public static void openSettings(@Nullable Screen parent, Module module) {
          Minecraft.getInstance().gui.setScreen(new ModuleSettingsScreen(parent, system(), module));
 diff --git a/client/src/main/java/incari/client/modules/ModuleListScreen.java b/client/src/main/java/incari/client/modules/ModuleListScreen.java
-index 945cfdf..ec3345b 100644
+index 945cfdf..f47b0de 100644
 --- a/client/src/main/java/incari/client/modules/ModuleListScreen.java
 +++ b/client/src/main/java/incari/client/modules/ModuleListScreen.java
-@@ -1,10 +1,10 @@
+@@ -1,10 +1,9 @@
  package incari.client.modules;
  
  import incari.client.cosmetics.WardrobeScreen;
@@ -827,12 +955,12 @@ index 945cfdf..ec3345b 100644
 +import incari.client.net.ServerVersions;
 +import incari.client.profile.TitleProfile;
  import incari.client.ui.Icons;
- import incari.client.ui.Logo;
+-import incari.client.ui.Logo;
 -import incari.client.ui.Look;
  import incari.client.ui.Panels;
  import incari.client.ui.RoundRects;
  import incari.client.ui.ScreenPanels;
-@@ -15,7 +15,6 @@ import incari.framework.Category;
+@@ -15,7 +14,6 @@ import incari.framework.Category;
  import incari.framework.Module;
  import incari.framework.ModuleSystem;
  import incari.framework.lang.Lang;
@@ -840,7 +968,7 @@ index 945cfdf..ec3345b 100644
  import java.util.ArrayList;
  import java.util.EnumMap;
  import java.util.List;
-@@ -105,8 +104,8 @@ final class ModuleListScreen extends Screen {
+@@ -105,8 +103,8 @@ final class ModuleListScreen extends Screen {
          int y = panelY + 34;
          int bottom = panelY + panelHeight - 8 - Theme.CONTROL_HEIGHT;
          // On a short screen (GUI scale 3 or 4 on a small window) the entries close up so the
@@ -851,7 +979,7 @@ index 945cfdf..ec3345b 100644
          addRenderableWidget(new Entry(
                  Component.literal(Lang.tr("All")),
                  String.valueOf(listed),
-@@ -130,29 +129,16 @@ final class ModuleListScreen extends Screen {
+@@ -130,29 +128,16 @@ final class ModuleListScreen extends Screen {
                      () -> category == each,
                      () -> choose(each)));
          }
@@ -886,7 +1014,7 @@ index 945cfdf..ec3345b 100644
          addRenderableWidget(new Entry(
                  Component.literal(Lang.tr("Profile")),
                  Presets.shownName(system.activeProfile()),
-@@ -167,6 +153,12 @@ final class ModuleListScreen extends Screen {
+@@ -167,6 +152,12 @@ final class ModuleListScreen extends Screen {
  
          gridX = panelX + SIDEBAR + PADDING;
          gridWidth = panelX + panelWidth - PADDING - gridX;
@@ -899,16 +1027,21 @@ index 945cfdf..ec3345b 100644
          // The HUD editor, beside the search: the layout is a click from the menu's first view.
          // Cosmetics (ADR 0061) beside it: what's worn isn't a module, but players look for it here.
          // Where their words would leave the search too narrow to type in, only their icons show.
-@@ -277,6 +269,8 @@ final class ModuleListScreen extends Screen {
+@@ -277,9 +268,10 @@ final class ModuleListScreen extends Screen {
  
      @Override
      public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+-        // The sidebar's mark, and the line between it and the grid.
+-        Logo.draw(graphics, panelX + 11, panelY + 11, 12, 1);
+-        int letterX = panelX + 29;
 +        // The vanilla dark screen backdrop over the menus' photo.
 +        graphics.fill(0, 0, width, height, 0xA0000000);
-         // The sidebar's mark, and the line between it and the grid.
-         Logo.draw(graphics, panelX + 11, panelY + 11, 12, 1);
-         int letterX = panelX + 29;
-@@ -325,13 +319,6 @@ final class ModuleListScreen extends Screen {
++        // The sidebar's title, a letter at a time, and the line between it and the grid.
++        int letterX = panelX + 11;
+         for (String letter : LETTERS) {
+             graphics.text(font, letter, letterX, panelY + 14, Theme.TEXT, false);
+             letterX += font.width(letter) + 2;
+@@ -325,13 +317,6 @@ final class ModuleListScreen extends Screen {
          return true;
      }
  
@@ -922,7 +1055,7 @@ index 945cfdf..ec3345b 100644
      /** A line in the sidebar: a category, the GUI preset, the profile. */
      private static final class Entry extends AbstractButton {
  
-@@ -399,9 +386,6 @@ final class ModuleListScreen extends Screen {
+@@ -399,9 +384,6 @@ final class ModuleListScreen extends Screen {
                          Theme.RADIUS,
                          on ? Theme.BUTTON_HOT : Theme.BUTTON);
              }
@@ -932,7 +1065,7 @@ index 945cfdf..ec3345b 100644
              Font font = net.minecraft.client.Minecraft.getInstance().font;
              int textY = getY() + (getHeight() - 7) / 2;
              graphics.text(font, shownLabel(font), getX() + 7, textY, on ? Theme.TEXT : Theme.MUTED, false);
-@@ -473,7 +457,7 @@ final class ModuleListScreen extends Screen {
+@@ -473,7 +455,7 @@ final class ModuleListScreen extends Screen {
          @Override
          protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
              boolean on = module.isEnabled();
@@ -1440,14 +1573,403 @@ index af0c1a9..1e24e32 100644
 +        return Component.literal(choice.on() ? Lang.tr("RealJE: On") : Lang.tr("RealJE: Off"));
      }
  }
+diff --git a/client/src/main/java/incari/client/online/ChatMenu.java b/client/src/main/java/incari/client/online/ChatMenu.java
+deleted file mode 100644
+index e668fc7..0000000
+--- a/client/src/main/java/incari/client/online/ChatMenu.java
++++ /dev/null
+@@ -1,152 +0,0 @@
+-package incari.client.online;
+-
+-import incari.client.ui.Icons;
+-import incari.client.ui.RoundRects;
+-import incari.client.ui.ScreenEdits;
+-import incari.client.ui.Theme;
+-import incari.framework.lang.Lang;
+-import incari.online.OnlineService;
+-import incari.online.Social;
+-import net.minecraft.client.Minecraft;
+-import net.minecraft.client.gui.ComponentPath;
+-import net.minecraft.client.gui.Font;
+-import net.minecraft.client.gui.GuiGraphicsExtractor;
+-import net.minecraft.client.gui.components.AbstractButton;
+-import net.minecraft.client.gui.components.Tooltip;
+-import net.minecraft.client.gui.narration.NarrationElementOutput;
+-import net.minecraft.client.gui.navigation.FocusNavigationEvent;
+-import net.minecraft.client.gui.screens.ChatScreen;
+-import net.minecraft.client.gui.screens.PauseScreen;
+-import net.minecraft.client.gui.screens.Screen;
+-import net.minecraft.client.gui.screens.TitleScreen;
+-import net.minecraft.client.input.InputWithModifiers;
+-import net.minecraft.network.chat.Component;
+-import org.jspecify.annotations.Nullable;
+-
+-/**
+- * Ways into the chat menu (ADR 0059): the game's Friends key (O by default; Mojang's own friends
+- * need a Microsoft account, which Incari never has) and a button right below the chat box. Also
+- * shows what arrives while the menu is closed as toasts. Game thread.
+- */
+-public final class ChatMenu {
+-
+-    private static boolean installed;
+-
+-    private ChatMenu() {}
+-
+-    /** Opens the chat menu over {@code parent} (null for the game). */
+-    public static void open(@Nullable Screen parent) {
+-        Minecraft.getInstance().gui.setScreen(new ChatMenuScreen(parent));
+-    }
+-
+-    /**
+-     * Hook ({@code OnlineOptionsScreen.confirmFriendsListEnabled}, which the title screen's and the
+-     * pause menu's Friends buttons go through): the chat menu over {@code parent} instead of
+-     * Mojang's friends, which need a Microsoft account. Always true: Mojang's never open.
+-     */
+-    public static boolean openInstead(@Nullable Screen parent) {
+-        open(parent);
+-        return true;
+-    }
+-
+-    /**
+-     * Hook ({@code Minecraft.toggleFriendsScreen}): the Friends key closes the chat menu if it's
+-     * open, and opens it over the game, the title screen or the pause menu. Returns whether it did
+-     * either; false leaves the key to the screen that's open.
+-     */
+-    public static boolean toggle(Minecraft minecraft) {
+-        Screen current = minecraft.gui.screen();
+-        if (current instanceof ChatMenuScreen menu) {
+-            menu.onClose();
+-            return true;
+-        }
+-        if (current == null || current instanceof TitleScreen || current instanceof PauseScreen) {
+-            open(current);
+-            return true;
+-        }
+-        return false;
+-    }
+-
+-    /** From {@link IncariOnline#tick}: the chat box's button, once, and the toasts. */
+-    static void tick(Minecraft minecraft, OnlineService online) {
+-        if (!installed) {
+-            installed = true;
+-            ScreenEdits.edit(ChatScreen.class, edited -> {
+-                ChatButton button = new ChatButton(online);
+-                // Under the chat box's last line (40 above the bottom), over the input field (14).
+-                button.setPosition(2, edited.height() - 33);
+-                edited.add(button);
+-            });
+-        }
+-        if (minecraft.gui.screen() instanceof ChatMenuScreen) {
+-            online.social().takeNotices();
+-            return;
+-        }
+-        for (Social.Notice notice : online.social().takeNotices()) {
+-            // One card a sender: a burst of messages updates it rather than queueing a card each.
+-            ChatToast shown = minecraft.gui.toastManager().getToast(ChatToast.class, ChatToast.token(notice));
+-            if (shown != null) {
+-                shown.merge(notice);
+-            } else {
+-                minecraft.gui.toastManager().addToast(new ChatToast(notice));
+-            }
+-        }
+-    }
+-
+-    /** The button under the chat box: a chat icon, "Incari Chat", and a red count of what's unread. */
+-    private static final class ChatButton extends AbstractButton {
+-
+-        private static final int HEIGHT = 14;
+-
+-        private final OnlineService online;
+-
+-        ChatButton(OnlineService online) {
+-            super(0, 0, 0, HEIGHT, Component.literal(Lang.tr("Incari Chat")));
+-            this.online = online;
+-            Font font = Minecraft.getInstance().font;
+-            setWidth(18 + font.width(getMessage()) + 8);
+-            setTooltip(Tooltip.create(Component.literal(Lang.format(
+-                    "Friends and messages (%s)",
+-                    Minecraft.getInstance()
+-                            .options
+-                            .keyFriends
+-                            .getTranslatedKeyMessage()
+-                            .getString()))));
+-        }
+-
+-        @Override
+-        public void onPress(InputWithModifiers input) {
+-            open(Minecraft.getInstance().gui.screen());
+-        }
+-
+-        @Override
+-        protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+-            Font font = Minecraft.getInstance().font;
+-            boolean hot = isHoveredOrFocused();
+-            RoundRects.fill(graphics, getX(), getY(), getWidth(), HEIGHT, HEIGHT / 2, hot ? 0xCC2A3542 : 0x99161C24);
+-            Icons.CHAT.draw(graphics, getX() + 5, getY() + 3, 8, hot ? Theme.ACCENT : Theme.TEXT);
+-            graphics.text(font, getMessage(), getX() + 17, getY() + 3, Theme.TEXT, false);
+-            Social social = online.social();
+-            int count = social.unread() + social.pendingRequests();
+-            if (count > 0) {
+-                String label = count > 9 ? "9+" : String.valueOf(count);
+-                int badge = Math.max(10, font.width(label) + 5);
+-                int x = getRight() - badge / 2 - 1;
+-                RoundRects.fill(graphics, x, getY() - 3, badge, 10, 5, 0xFFE0565B);
+-                graphics.text(font, label, x + (badge - font.width(label)) / 2 + 1, getY() - 2, Theme.TEXT, false);
+-            }
+-        }
+-
+-        @Override
+-        protected void updateWidgetNarration(NarrationElementOutput output) {
+-            defaultButtonNarrationText(output);
+-        }
+-
+-        @Override
+-        public @Nullable ComponentPath nextFocusPath(FocusNavigationEvent navigationEvent) {
+-            // Never takes the keyboard's focus: the chat screen tries arrow navigation before its
+-            // own history keys, so a focusable button here would eat Up and Down.
+-            return null;
+-        }
+-    }
+-}
 diff --git a/client/src/main/java/incari/client/online/ChatMenuScreen.java b/client/src/main/java/incari/client/online/ChatMenuScreen.java
-index 011fa11..dbbf58d 100644
+deleted file mode 100644
+index 011fa11..0000000
 --- a/client/src/main/java/incari/client/online/ChatMenuScreen.java
-+++ b/client/src/main/java/incari/client/online/ChatMenuScreen.java
-@@ -231,14 +231,7 @@ public final class ChatMenuScreen extends Screen {
-         int buttonWidth = 120;
-         int x = mainX + (mainWidth - buttonWidth) / 2;
-         int y = signedOutTop() + 46 + signedOutLines().size() * 10 + 6;
++++ /dev/null
+@@ -1,1417 +0,0 @@
+-package incari.client.online;
+-
+-import incari.client.ui.Icons;
+-import incari.client.ui.RoundRects;
+-import incari.client.ui.ScreenPanels;
+-import incari.client.ui.Theme;
+-import incari.client.ui.Ui;
+-import incari.framework.lang.Lang;
+-import incari.framework.online.IncariPlayer;
+-import incari.framework.online.Online.Status;
+-import incari.online.Credentials;
+-import incari.online.Failure;
+-import incari.online.OnlineService;
+-import incari.online.Result;
+-import incari.online.Social;
+-import java.util.ArrayList;
+-import java.util.HashMap;
+-import java.util.List;
+-import java.util.Map;
+-import java.util.Objects;
+-import java.util.TimeZone;
+-import java.util.function.Consumer;
+-import net.minecraft.client.gui.GuiGraphicsExtractor;
+-import net.minecraft.client.gui.components.AbstractButton;
+-import net.minecraft.client.gui.components.Button;
+-import net.minecraft.client.gui.components.EditBox;
+-import net.minecraft.client.gui.components.Tooltip;
+-import net.minecraft.client.gui.narration.NarrationElementOutput;
+-import net.minecraft.client.gui.screens.Screen;
+-import net.minecraft.client.input.InputWithModifiers;
+-import net.minecraft.client.input.KeyEvent;
+-import net.minecraft.client.input.MouseButtonEvent;
+-import net.minecraft.network.chat.Component;
+-import net.minecraft.util.ARGB;
+-import net.minecraft.util.FormattedCharSequence;
+-import net.minecraft.world.entity.player.PlayerSkin;
+-import org.jspecify.annotations.Nullable;
+-
+-/**
+- * The chat menu (ADR 0059), laid out like Discord, which most players know: people down the left,
+- * the conversation on the right. Friends are listed first, with a presence dot; other Incari players
+- * on this server show their skin's face and a server tag. Friend requests sit at the top with
+- * Accept and Decline on the row. The header has Add Friend, Block and Report; the gear opens chat
+- * settings (who can message the player, and send them friend requests).
+- *
+- * <p>Opened by the Friends key (O) or the button under the chat box, over the game or a menu, as
+- * the module menu is. Game thread; it reads {@link OnlineService} and redraws as it changes.
+- */
+-public final class ChatMenuScreen extends Screen {
+-
+-    private static final int HEADER = 34;
+-    private static final int ROW = 22;
+-    private static final int SECTION = 16;
+-    private static final int AVATAR = 16;
+-    private static final int PAD = 8;
+-    private static final int SETTING_CONTROL_WIDTH = 150;
+-    private static final int STRIP = 32;
+-    private static final int INPUT = 20;
+-    /** The chat header keeps at least this for the name before its actions lose their labels. */
+-    private static final int MIN_NAME = 64;
+-    /** Messages within this long of the last by the same person join its group, as in Discord. */
+-    private static final long GROUP_MILLIS = 5 * 60_000;
+-
+-    private static final int SIDEBAR_SHADE = 0x24000000;
+-    private static final int LINE = 0x1AFFFFFF;
+-
+-    /** What the right side shows. */
+-    private enum View {
+-        /** Nobody chosen yet: a welcome. */
+-        HOME,
+-        CHAT,
+-        ADD_FRIEND,
+-        SETTINGS
+-    }
+-
+-    /** A line in the people list. */
+-    private record Row(
+-            boolean header,
+-            String label,
+-            String detail,
+-            Social.@Nullable Peer peer,
+-            Social.@Nullable Request request,
+-            boolean friend,
+-            boolean online,
+-            int unread) {}
+-
+-    private final @Nullable Screen parent;
+-    private final OnlineService online = IncariOnline.service();
+-    private final Social social = online.social();
+-
+-    private View view = View.HOME;
+-    private Social.@Nullable Peer selected;
+-    /** What the player was typing to each person, kept while the menu is laid out again. */
+-    private final Map<String, String> drafts = new HashMap<>();
+-    /** What the player was typing in Add Friend, kept the same way. */
+-    private String friendDraft = "";
+-
+-    private final List<Row> rows = new ArrayList<>();
+-    private long rowsRevision = -1;
+-    private double listScroll;
+-    private double chatScroll;
+-
+-    private String status = "";
+-    private int statusColor = Theme.MUTED;
+-    private long statusUntil;
+-    /** The header's Block, armed by a first click: a second within a few seconds blocks. */
+-    private long blockArmedUntil;
+-
+-    private @Nullable EditBox input;
+-    /** What {@link #input} was made for: its view, and in a conversation, whose it is. */
+-    private @Nullable View inputView;
+-
+-    private Social.@Nullable Peer inputPeer;
+-    private @Nullable Object shownShape;
+-
+-    // Layout.
+-    private int px;
+-    private int py;
+-    private int pw;
+-    private int ph;
+-    private int side;
+-    private int mainX;
+-    private int mainWidth;
+-    private int listTop;
+-    private int listBottom;
+-    private int chatTop;
+-    private int chatBottom;
+-    /** The left edge of the chat header's action buttons: the name and its line stop short of it. */
+-    private int actionsLeft;
+-
+-    // The conversation, wrapped: rebuilt when it or the width changes.
+-    private final List<ChatLine> lines = new ArrayList<>();
+-    private long linesRevision = -1;
+-    private int linesWidth = -1;
+-    private Social.@Nullable Peer linesPeer;
+-    private int linesHeight;
+-
+-    // Per-frame text with a name in it, made again only when it changes (hot path, don't allocate).
+-    private final Formatted aboutText = new Formatted();
+-    private final Formatted startText = new Formatted();
+-
+-    /** One drawn line of the conversation: a group's header (avatar, name, time) or a line of text. */
+-    private record ChatLine(
+-            boolean head, String name, boolean mine, String time, FormattedCharSequence text, int color, int y) {}
+-
+-    public ChatMenuScreen(@Nullable Screen parent) {
+-        super(Component.literal(Lang.tr("Incari Chat")));
+-        this.parent = parent;
+-    }
+-
+-    /** Opened on the conversation with {@code peer} (the smoke test's pictures, a toast's click later). */
+-    public ChatMenuScreen(@Nullable Screen parent, Social.Peer peer) {
+-        this(parent);
+-        select(peer);
+-    }
+-
+-    // ---------------------------------------------------------------------------------------------
+-    // Layout
+-    // ---------------------------------------------------------------------------------------------
+-
+-    @Override
+-    protected void init() {
+-        keepDraft();
+-        pw = Math.min(width - 20, 620);
+-        ph = Math.min(height - 16, 352);
+-        px = (width - pw) / 2;
+-        py = (height - ph) / 2;
+-        side = Math.clamp(Math.round(pw * 0.27F), 118, 150);
+-        mainX = px + side;
+-        mainWidth = pw - side;
+-        listTop = py + PAD + Theme.CONTROL_HEIGHT + 6;
+-        listBottom = py + ph - STRIP;
+-        chatTop = py + HEADER;
+-        chatBottom = py + ph - PAD - INPUT - 6;
+-        ScreenPanels.clear(this);
+-        ScreenPanels.add(this, px, py, pw, ph);
+-        shownShape = shape();
+-        input = null;
+-        inputView = null;
+-        inputPeer = null;
+-
+-        // Sidebar: Add Friend on top, the player's strip with its gear at the bottom.
+-        if (online.signedIn()) {
+-            Button add = Ui.menuButton(
+-                    Component.literal(Lang.tr("Add Friend")),
+-                    Icons.PERSON_ADD,
+-                    side - 2 * PAD,
+-                    () -> show(View.ADD_FRIEND));
+-            add.setPosition(px + PAD, py + PAD);
+-            addRenderableWidget(add);
+-            IconButton gear = new IconButton(Icons.GEAR, Lang.tr("Chat settings"), () -> show(View.SETTINGS));
+-            gear.setPosition(px + side - PAD - IconButton.SIZE, py + ph - STRIP + (STRIP - IconButton.SIZE) / 2);
+-            addRenderableWidget(gear);
+-        }
+-        IconButton close = new IconButton(Icons.CLOSE, Lang.tr("Close"), this::onClose);
+-        close.setPosition(px + pw - PAD - IconButton.SIZE, py + (HEADER - IconButton.SIZE) / 2);
+-        addRenderableWidget(close);
+-
+-        if (!online.signedIn()) {
+-            initSignedOut();
+-            return;
+-        }
+-        switch (view) {
+-            case CHAT -> initChat();
+-            case ADD_FRIEND -> initAddFriend();
+-            case SETTINGS -> initSettings();
+-            case HOME -> {}
+-        }
+-    }
+-
+-    /** What decides which widgets there are: they're made again when it changes. */
+-    private Object shape() {
+-        Social.Peer peer = selected;
+-        String relation = "";
+-        if (peer != null) {
+-            relation = relation(peer).name() + "/" + (social.sentTo(peer) != null);
+-        }
+-        return List.of(
+-                online.status(),
+-                view,
+-                peer == null ? "" : peer.key(),
+-                relation,
+-                Objects.requireNonNullElse(social.available(), "?"),
+-                social.messagesFrom(),
+-                social.friendRequests(),
+-                online.sharesServer(),
+-                blockArmedUntil > 0);
+-    }
+-
+-    private void initSignedOut() {
+-        int buttonWidth = 120;
+-        int x = mainX + (mainWidth - buttonWidth) / 2;
+-        int y = signedOutTop() + 46 + signedOutLines().size() * 10 + 6;
 -        if (online.status() == Status.SIGNED_OUT) {
 -            Button signIn = Ui.button(
 -                    Component.literal(Lang.tr("Sign In")),
@@ -1456,27 +1978,1322 @@ index 011fa11..dbbf58d 100644
 -            signIn.setPosition(x, y);
 -            addRenderableWidget(signIn);
 -        } else if (online.status() == Status.CONNECTING) {
-+        if (online.status() == Status.CONNECTING) {
-             Button retry = Ui.button(Component.literal(Lang.tr("Try Again")), buttonWidth, online::retry);
-             retry.setPosition(x, y);
-             addRenderableWidget(retry);
-@@ -399,15 +392,9 @@ public final class ChatMenuScreen extends Screen {
-         Button blocked = Ui.menuButton(
-                 Component.literal(Lang.tr("Blocked Players")),
-                 Icons.BLOCK,
+-            Button retry = Ui.button(Component.literal(Lang.tr("Try Again")), buttonWidth, online::retry);
+-            retry.setPosition(x, y);
+-            addRenderableWidget(retry);
+-        }
+-    }
+-
+-    private void initChat() {
+-        Social.Peer peer = Objects.requireNonNull(selected);
+-        // Back from Report, Blocked Players or the account screen (removed() let it go): the
+-        // conversation shown is the one whose messages arrive read again.
+-        online.viewing(peer);
+-        // The header's actions, right to left from the close button: Report, Block, then the friendship's.
+-        List<Action> actions = new ArrayList<>();
+-        actions.add(new Action(Icons.FLAG, Lang.tr("Report"), this::report, false));
+-        boolean armed = blockArmedUntil > 0;
+-        actions.add(new Action(Icons.BLOCK, armed ? Lang.tr("Click to Block") : Lang.tr("Block"), this::block, armed));
+-        switch (relation(peer)) {
+-            case FRIEND -> actions.add(new Action(Icons.CLOSE, Lang.tr("Unfriend"), this::unfriend, false));
+-            case PLAYER -> {
+-                // Only a sent request: a received one is answered on its row, since its sender's
+-                // Incari username can't be tied to a player here. Add Friend to someone who already
+-                // asked makes them friends at once.
+-                Social.Request sent = social.sentTo(peer);
+-                if (sent == null) {
+-                    actions.add(new Action(Icons.PERSON_ADD, Lang.tr("Add Friend"), this::befriendSelected, false));
+-                } else {
+-                    actions.add(new Action(Icons.CLOSE, Lang.tr("Cancel Request"), () -> decline(sent), false));
+-                }
+-            }
+-            case GONE -> {}
+-        }
+-        int right = px + pw - PAD - IconButton.SIZE - 6;
+-        int labelled = 0;
+-        for (Action each : actions) {
+-            labelled += actionWidth(each.label()) + 4;
+-        }
+-        // Labels while the name has room; on a narrow panel (small window, large GUI scale) icons
+-        // with tooltips, so nothing spills over the people list.
+-        boolean iconsOnly = right - labelled < mainX + PAD + 2 + AVATAR + 7 + MIN_NAME;
+-        for (Action each : actions) {
+-            right = iconsOnly ? iconAction(right, each) : action(right, each);
+-        }
+-        actionsLeft = right;
+-
+-        EditBox box = Ui.textField(
+-                font,
+-                Component.literal(Lang.tr("Message")),
+-                mainWidth - 2 * PAD - IconButton.SIZE - 6,
+-                OnlineService.MAX_TEXT);
+-        box.setPosition(mainX + PAD, py + ph - PAD - INPUT);
+-        box.setHint(Component.literal(Lang.format("Message @%s", peer.label())).withColor(Theme.MUTED));
+-        box.setValue(drafts.getOrDefault(peer.key(), ""));
+-        addRenderableWidget(box);
+-        input = box;
+-        inputView = View.CHAT;
+-        inputPeer = peer;
+-        IconButton send = new IconButton(Icons.SEND, Lang.tr("Send"), this::send);
+-        send.setPosition(
+-                mainX + mainWidth - PAD - IconButton.SIZE, py + ph - PAD - INPUT + (INPUT - IconButton.SIZE) / 2);
+-        addRenderableWidget(send);
+-        setInitialFocus(box);
+-    }
+-
+-    /** One of the chat header's actions; {@code warn} for Block's armed second click. */
+-    private record Action(Icons icon, String label, Runnable run, boolean warn) {}
+-
+-    private int actionWidth(String label) {
+-        return 24 + font.width(label) + 8;
+-    }
+-
+-    /** A labelled action in the header, placed to the left of {@code right}; returns the next one's right edge. */
+-    private int action(int right, Action action) {
+-        int buttonWidth = actionWidth(action.label());
+-        Button button = Ui.menuButton(Component.literal(action.label()), action.icon(), buttonWidth, action.run());
+-        button.setPosition(right - buttonWidth, py + (HEADER - Theme.CONTROL_HEIGHT) / 2);
+-        addRenderableWidget(button);
+-        return right - buttonWidth - 4;
+-    }
+-
+-    /** An action as an icon alone, named by its tooltip, for a header too narrow for labels. */
+-    private int iconAction(int right, Action action) {
+-        IconButton button = new IconButton(action.icon(), action.label(), action.run());
+-        if (action.warn()) {
+-            button.tint = Theme.NEGATIVE;
+-        }
+-        button.setPosition(right - IconButton.SIZE, py + (HEADER - IconButton.SIZE) / 2);
+-        addRenderableWidget(button);
+-        return right - IconButton.SIZE - 4;
+-    }
+-
+-    private void initAddFriend() {
+-        int formWidth = Math.min(mainWidth - 4 * PAD, 260);
+-        int x = mainX + (mainWidth - formWidth) / 2;
+-        int y = py + HEADER + 54;
+-        EditBox name =
+-                new EditBox(
+-                        font, x, y, formWidth, Theme.CONTROL_HEIGHT, Component.literal(Lang.tr("Incari username"))) {
+-                    @Override
+-                    public void insertText(String typed) {
+-                        StringBuilder allowed = new StringBuilder();
+-                        for (int i = 0; i < typed.length(); i++) {
+-                            if (Credentials.usernameCharacter(typed.charAt(i))) {
+-                                allowed.append(typed.charAt(i));
+-                            }
+-                        }
+-                        super.insertText(allowed.toString());
+-                    }
+-                };
+-        name.setMaxLength(Credentials.MAX_USERNAME);
+-        name.setHint(Component.literal(Lang.tr("Their Incari username")).withColor(Theme.MUTED));
+-        // Laid out again whenever the menu's shape changes: what was typed stays.
+-        name.setValue(friendDraft);
+-        addRenderableWidget(name);
+-        input = name;
+-        inputView = View.ADD_FRIEND;
+-        inputPeer = null;
+-        Button send = Ui.menuButton(
+-                Component.literal(Lang.tr("Send Friend Request")),
+-                Icons.PERSON_ADD,
+-                formWidth,
+-                () -> befriendByName(name));
+-        send.setPosition(x, y + Theme.CONTROL_HEIGHT + 6);
+-        addRenderableWidget(send);
+-        setInitialFocus(name);
+-    }
+-
+-    private void initSettings() {
+-        int controlWidth = SETTING_CONTROL_WIDTH;
+-        int x = mainX + mainWidth - PAD * 2 - controlWidth;
+-        int y = py + HEADER + 30;
+-        addRenderableWidget(place(
+-                Ui.choice(
+-                        Component.literal(Lang.tr("Who can message you")),
+-                        List.of(Social.MessagesFrom.values()),
+-                        social.messagesFrom(),
+-                        from -> Component.literal(Lang.tr(from.label())),
+-                        controlWidth,
+-                        from -> online.setMessagesFrom(from, saved(Lang.tr("Saved.")))),
+-                x,
+-                y));
+-        addRenderableWidget(place(
+-                Ui.toggle(
+-                        Component.literal(Lang.tr("Friend requests")),
+-                        social.friendRequests(),
+-                        controlWidth,
+-                        on -> online.setFriendRequests(on, saved(Lang.tr("Saved.")))),
+-                x,
+-                y + 40));
+-        addRenderableWidget(place(
+-                Ui.toggle(
+-                        Component.literal(Lang.tr("Show friends your server")),
+-                        online.sharesServer(),
+-                        controlWidth,
+-                        on -> online.setShareServer(on, saved(Lang.tr("Saved.")))),
+-                x,
+-                y + 80));
+-        int half = (mainWidth - 4 * PAD - 6) / 2;
+-        Button blocked = Ui.menuButton(
+-                Component.literal(Lang.tr("Blocked Players")),
+-                Icons.BLOCK,
 -                half,
-+                mainWidth - 4 * PAD,
-                 () -> minecraft.gui.setScreen(new BlockedPlayersScreen(this)));
-         addRenderableWidget(place(blocked, mainX + 2 * PAD, y + 128));
+-                () -> minecraft.gui.setScreen(new BlockedPlayersScreen(this)));
+-        addRenderableWidget(place(blocked, mainX + 2 * PAD, y + 128));
 -        Button account = Ui.menuButton(
 -                Component.literal(Lang.tr("Account")),
 -                Icons.PERSON,
 -                half,
 -                () -> minecraft.gui.setScreen(new AccountScreen(this)));
 -        addRenderableWidget(place(account, mainX + 2 * PAD + half + 6, y + 128));
+-    }
+-
+-    private static <T extends net.minecraft.client.gui.components.AbstractWidget> T place(T widget, int x, int y) {
+-        widget.setPosition(x, y);
+-        return widget;
+-    }
+-
+-    // ---------------------------------------------------------------------------------------------
+-    // What the player does
+-    // ---------------------------------------------------------------------------------------------
+-
+-    private void show(View next) {
+-        keepDraft();
+-        view = next;
+-        if (next != View.CHAT) {
+-            select(null);
+-        }
+-        rebuildWidgets();
+-    }
+-
+-    private void select(Social.@Nullable Peer peer) {
+-        keepDraft();
+-        selected = peer;
+-        blockArmedUntil = 0;
+-        chatScroll = 0;
+-        online.viewing(peer);
+-        if (peer != null) {
+-            view = View.CHAT;
+-            online.loadOlder(peer);
+-        }
+-    }
+-
+-    /** Keeps what's typed in the text field, for what the field was made for (not what's chosen now). */
+-    private void keepDraft() {
+-        Social.Peer peer = inputPeer;
+-        EditBox box = input;
+-        if (box == null) {
+-            return;
+-        }
+-        if (inputView == View.CHAT && peer != null) {
+-            drafts.put(peer.key(), box.getValue());
+-        } else if (inputView == View.ADD_FRIEND) {
+-            friendDraft = box.getValue();
+-        }
+-    }
+-
+-    private void send() {
+-        Social.Peer peer = selected;
+-        EditBox box = input;
+-        if (peer == null || box == null || box.getValue().isBlank()) {
+-            return;
+-        }
+-        String text = box.getValue();
+-        box.setValue("");
+-        drafts.remove(peer.key());
+-        chatScroll = 0;
+-        online.sendMessage(peer, text, result -> {
+-            if (!result.ok()) {
+-                say(Objects.requireNonNull(result.failure()).message(), Theme.NEGATIVE);
+-            }
+-        });
+-    }
+-
+-    private void befriendSelected() {
+-        Social.Peer peer = selected;
+-        IncariPlayer player = peer == null ? null : online.worldPlayers().get(peer.label());
+-        if (peer == null || player == null) {
+-            say(Lang.tr("They've left this server."), Theme.NEGATIVE);
+-            return;
+-        }
+-        online.befriend(peer.label(), player, done(Lang.format("Friend request sent to %s.", peer.label())));
+-    }
+-
+-    private void befriendByName(EditBox name) {
+-        String username = name.getValue();
+-        if (Credentials.usernameProblem(username) != null) {
+-            say(Lang.tr("Type an Incari username: 3 to 16 letters, digits or _."), Theme.NEGATIVE);
+-            return;
+-        }
+-        online.befriend(username, result -> {
+-            if (result.ok()) {
+-                friendDraft = "";
+-                // The field shown now: the menu may have been laid out again since.
+-                EditBox shown = input;
+-                if (inputView == View.ADD_FRIEND
+-                        && shown != null
+-                        && shown.getValue().equals(username)) {
+-                    shown.setValue("");
+-                }
+-                say(Lang.format("Friend request sent to %s.", username), Theme.POSITIVE);
+-            } else {
+-                say(
+-                        result.failure() == Failure.REJECTED
+-                                ? Lang.tr("No Incari account has that username.")
+-                                : message(result),
+-                        Theme.NEGATIVE);
+-            }
+-        });
+-    }
+-
+-    private void accept(Social.Request request) {
+-        online.accept(request, done(Lang.format("You and %s are friends now.", request.label())));
+-    }
+-
+-    private void decline(Social.Request request) {
+-        online.decline(
+-                request, done(request.incoming() ? Lang.tr("Request declined.") : Lang.tr("Request cancelled.")));
+-    }
+-
+-    private void unfriend() {
+-        Social.Peer peer = selected;
+-        Social.Friend friend = peer == null ? null : social.friend(peer.id());
+-        if (friend == null) {
+-            return;
+-        }
+-        online.unfriend(friend, result -> {
+-            if (result.ok()) {
+-                select(null);
+-                view = View.HOME;
+-                say(Lang.format("Removed %s from your friends.", friend.username()), Theme.MUTED);
+-            } else {
+-                say(message(result), Theme.NEGATIVE);
+-            }
+-        });
+-    }
+-
+-    /** Blocks the person shown, on a second click: the first arms it. */
+-    private void block() {
+-        Social.Peer peer = selected;
+-        if (peer == null) {
+-            return;
+-        }
+-        if (blockArmedUntil == 0) {
+-            blockArmedUntil = System.currentTimeMillis() + 4000;
+-            rebuildWidgets();
+-            return;
+-        }
+-        blockArmedUntil = 0;
+-        Consumer<Result<Void>> after = result -> {
+-            if (result.ok()) {
+-                select(null);
+-                view = View.HOME;
+-                say(Lang.format("Blocked %s. Unblock them in Chat Settings.", peer.label()), Theme.MUTED);
+-            } else {
+-                say(message(result), Theme.NEGATIVE);
+-            }
+-        };
+-        if (peer.friend()) {
+-            Social.Friend friend = social.friend(peer.id());
+-            if (friend != null) {
+-                online.blockFriend(friend, after);
+-            }
+-        } else {
+-            online.blockPlayer(peer.label(), new IncariPlayer(peer.id(), false, List.of()), after);
+-        }
+-    }
+-
+-    private void report() {
+-        Social.Peer peer = selected;
+-        if (peer == null) {
+-            return;
+-        }
+-        Social.Friend friend = peer.friend() ? social.friend(peer.id()) : null;
+-        minecraft.gui.setScreen(
+-                friend != null
+-                        ? ReportScreen.username(this, friend.username())
+-                        : ReportScreen.player(this, peer.label(), new IncariPlayer(peer.id(), false, List.of())));
+-    }
+-
+-    private Consumer<Result<Void>> done(String success) {
+-        return result -> say(result.ok() ? success : message(result), result.ok() ? Theme.POSITIVE : Theme.NEGATIVE);
+-    }
+-
+-    private Consumer<Result<Void>> saved(String success) {
+-        return result -> {
+-            say(result.ok() ? success : message(result), result.ok() ? Theme.POSITIVE : Theme.NEGATIVE);
+-            rebuildWidgets();
+-        };
+-    }
+-
+-    private static String message(Result<?> result) {
+-        Failure failure = result.failure();
+-        return failure == null ? "" : failure.message();
+-    }
+-
+-    private void say(String text, int color) {
+-        status = text;
+-        statusColor = color;
+-        statusUntil = System.currentTimeMillis() + 5000;
+-    }
+-
+-    // ---------------------------------------------------------------------------------------------
+-    // The people list
+-    // ---------------------------------------------------------------------------------------------
+-
+-    /** How the player stands with a peer, for the header's actions. */
+-    private enum Relation {
+-        FRIEND,
+-        /** An Incari player on this server. */
+-        PLAYER,
+-        /** A player who messaged from this server and has left it. */
+-        GONE
+-    }
+-
+-    private Relation relation(Social.Peer peer) {
+-        if (peer.friend()) {
+-            return social.friend(peer.id()) != null ? Relation.FRIEND : Relation.GONE;
+-        }
+-        return online.worldPlayers().containsKey(peer.label()) ? Relation.PLAYER : Relation.GONE;
+-    }
+-
+-    /** The list, made again when anything online changes: requests, friends, then players here. */
+-    private void buildRows() {
+-        long revision = online.revision();
+-        if (revision == rowsRevision) {
+-            return;
+-        }
+-        rowsRevision = revision;
+-        rows.clear();
+-        if (!online.signedIn()) {
+-            return;
+-        }
+-        List<Social.Request> requests = social.requests();
+-        if (!requests.isEmpty()) {
+-            rows.add(header(Lang.tr("Friend Requests"), requests.size()));
+-            for (Social.Request request : requests) {
+-                rows.add(new Row(
+-                        false,
+-                        request.label(),
+-                        request.incoming() ? Lang.tr("Wants to be friends") : Lang.tr("Request sent"),
+-                        null,
+-                        request,
+-                        false,
+-                        false,
+-                        0));
+-            }
+-        }
+-        List<Social.Friend> friends = social.friends();
+-        int on = 0;
+-        for (Social.Friend friend : friends) {
+-            on += friend.online() ? 1 : 0;
+-        }
+-        rows.add(new Row(
+-                true,
+-                Lang.tr("Friends"),
+-                friends.isEmpty() ? "" : on + "/" + friends.size(),
+-                null,
+-                null,
+-                true,
+-                false,
+-                0));
+-        if (friends.isEmpty()) {
+-            rows.add(new Row(true, Lang.tr("No friends yet"), "", null, null, false, false, -1));
+-        }
+-        for (Social.Friend friend : friends) {
+-            Social.Peer peer = new Social.Peer(true, friend.fid(), friend.username());
+-            Social.Conversation conversation = social.existing(peer);
+-            String detail = !friend.online()
+-                    ? Lang.tr("Offline")
+-                    : friend.server() != null ? friend.server() : Lang.tr("Online");
+-            rows.add(new Row(
+-                    false,
+-                    friend.username(),
+-                    detail,
+-                    peer,
+-                    null,
+-                    true,
+-                    friend.online(),
+-                    conversation == null ? 0 : conversation.unread()));
+-        }
+-        // Everyone else here who's an Incari player, below every friend.
+-        Map<String, IncariPlayer> here = online.worldPlayers();
+-        List<String> names = new ArrayList<>();
+-        for (Map.Entry<String, IncariPlayer> each : here.entrySet()) {
+-            if (!each.getValue().friend()) {
+-                names.add(each.getKey());
+-            }
+-        }
+-        Map<String, String> messaged = social.playersMessaged();
+-        for (Map.Entry<String, String> each : messaged.entrySet()) {
+-            if (!here.containsKey(each.getValue()) && !names.contains(each.getValue())) {
+-                names.add(each.getValue());
+-            }
+-        }
+-        names.sort(String.CASE_INSENSITIVE_ORDER);
+-        if (!names.isEmpty() || online.inWorld()) {
+-            rows.add(header(Lang.tr("On This Server"), names.size()));
+-        }
+-        if (names.isEmpty() && online.inWorld()) {
+-            rows.add(new Row(true, Lang.tr("No other Incari players"), "", null, null, false, false, -1));
+-        }
+-        for (String name : names) {
+-            IncariPlayer player = here.get(name);
+-            String pid = player != null ? player.pid() : pidOf(messaged, name);
+-            Social.Peer peer = new Social.Peer(false, pid, name);
+-            Social.Conversation conversation = social.existing(peer);
+-            rows.add(new Row(
+-                    false,
+-                    name,
+-                    player != null ? Lang.tr("Incari player") : Lang.tr("Left the server"),
+-                    peer,
+-                    null,
+-                    false,
+-                    player != null,
+-                    conversation == null ? 0 : conversation.unread()));
+-        }
+-    }
+-
+-    private static String pidOf(Map<String, String> messaged, String name) {
+-        for (Map.Entry<String, String> each : messaged.entrySet()) {
+-            if (each.getValue().equals(name)) {
+-                return each.getKey();
+-            }
+-        }
+-        return "";
+-    }
+-
+-    private static Row header(String label, int count) {
+-        return new Row(true, label, count == 0 ? "" : String.valueOf(count), null, null, false, false, 0);
+-    }
+-
+-    private int listHeight() {
+-        int total = 0;
+-        for (Row row : rows) {
+-            total += row.header() ? SECTION : ROW;
+-        }
+-        return total;
+-    }
+-
+-    // ---------------------------------------------------------------------------------------------
+-    // Input
+-    // ---------------------------------------------------------------------------------------------
+-
+-    @Override
+-    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+-        if (super.mouseClicked(event, doubleClick)) {
+-            keepTyping();
+-            return true;
+-        }
+-        double mx = event.x();
+-        double my = event.y();
+-        if (mx < px || mx >= px + side || my < listTop || my >= listBottom) {
+-            return false;
+-        }
+-        int y = listTop - (int) listScroll;
+-        for (Row row : rows) {
+-            int h = row.header() ? SECTION : ROW;
+-            if (!row.header() && my >= y && my < y + h) {
+-                clickRow(row, mx);
+-                return true;
+-            }
+-            y += h;
+-        }
+-        return false;
+-    }
+-
+-    /**
+-     * A click on a button (Send, Block, Add Friend...) gives the text field its focus back: with no
+-     * field focused, the Friends key (O) would close the menu as the player went on typing.
+-     */
+-    @SuppressWarnings("ReferenceEquality") // This very field, not an equal one.
+-    private void keepTyping() {
+-        EditBox box = input;
+-        if (box != null && getFocused() != box && children().contains(box)) {
+-            setFocused(box);
+-        }
+-    }
+-
+-    private void clickRow(Row row, double mx) {
+-        Social.Request request = row.request();
+-        if (request != null) {
+-            int right = px + side - PAD;
+-            if (mx >= right - 14) {
+-                decline(request);
+-            } else if (request.incoming() && mx >= right - 30) {
+-                accept(request);
+-            }
+-            return;
+-        }
+-        Social.Peer peer = row.peer();
+-        if (peer != null) {
+-            select(peer);
+-            rebuildWidgets();
+-        }
+-    }
+-
+-    @Override
+-    public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
+-        if (mx >= px && mx < px + side && my >= listTop && my < listBottom) {
+-            int max = Math.max(0, listHeight() - (listBottom - listTop));
+-            listScroll = Math.clamp(listScroll - scrollY * 20, 0, max);
+-            return true;
+-        }
+-        if (view == View.CHAT && mx >= mainX && my >= chatTop && my < chatBottom) {
+-            int max = Math.max(0, linesHeight - (chatBottom - chatTop - 8));
+-            chatScroll = Math.clamp(chatScroll + scrollY * 20, 0, max);
+-            Social.Peer peer = selected;
+-            if (peer != null && chatScroll >= max - 4) {
+-                // At the top: the page before, if there is one.
+-                online.loadOlder(peer);
+-            }
+-            return true;
+-        }
+-        return super.mouseScrolled(mx, my, scrollX, scrollY);
+-    }
+-
+-    @Override
+-    public boolean keyPressed(KeyEvent event) {
+-        if (event.isConfirmation() && view == View.CHAT && input != null && input.isFocused()) {
+-            send();
+-            return true;
+-        }
+-        if (event.isConfirmation() && view == View.ADD_FRIEND && input != null) {
+-            befriendByName(input);
+-            return true;
+-        }
+-        return super.keyPressed(event);
+-    }
+-
+-    @Override
+-    public void tick() {
+-        super.tick();
+-        if (blockArmedUntil > 0 && System.currentTimeMillis() > blockArmedUntil) {
+-            blockArmedUntil = 0;
+-        }
+-        Social.Peer peer = selected;
+-        if (peer != null && relation(peer) == Relation.GONE && peer.friend()) {
+-            // Unfriended (or blocked) from the other side.
+-            select(null);
+-            view = View.HOME;
+-        }
+-        if (!Objects.equals(shape(), shownShape)) {
+-            rebuildWidgets();
+-        }
+-    }
+-
+-    // ---------------------------------------------------------------------------------------------
+-    // Drawing
+-    // ---------------------------------------------------------------------------------------------
+-
+-    @Override
+-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+-        buildRows();
+-        // The sidebar's shade and the lines between the parts.
+-        RoundRects.fill(graphics, px + 1, py + 1, side - 1, ph - 2, Theme.PANEL_RADIUS, SIDEBAR_SHADE);
+-        graphics.fill(px + side, py + 6, px + side + 1, py + ph - 6, LINE);
+-        graphics.fill(mainX + 6, py + HEADER, px + pw - 6, py + HEADER + 1, LINE);
+-        graphics.fill(px + 6, listBottom, px + side - 6, listBottom + 1, LINE);
+-
+-        drawList(graphics, mouseX, mouseY);
+-        drawStrip(graphics);
+-        if (!online.signedIn()) {
+-            drawSignedOut(graphics);
+-        } else {
+-            switch (view) {
+-                case HOME -> drawHome(graphics);
+-                case CHAT -> drawChat(graphics);
+-                case ADD_FRIEND -> drawAddFriend(graphics);
+-                case SETTINGS -> drawSettings(graphics);
+-            }
+-        }
+-        super.extractRenderState(graphics, mouseX, mouseY, a);
+-        if (!status.isEmpty() && System.currentTimeMillis() < statusUntil) {
+-            int textWidth = font.width(status);
+-            int x = mainX + (mainWidth - textWidth) / 2;
+-            int y = view == View.CHAT ? chatBottom - 14 : py + ph - PAD - 12;
+-            RoundRects.fill(graphics, x - 6, y - 3, textWidth + 12, 13, 6, Theme.FLOATING);
+-            graphics.text(font, status, x, y, statusColor, false);
+-        }
+-    }
+-
+-    private void drawList(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+-        graphics.enableScissor(px, listTop, px + side, listBottom);
+-        int y = listTop - (int) listScroll;
+-        Social.Peer chosen = selected;
+-        for (Row row : rows) {
+-            if (row.header() && row.unread() < 0) {
+-                // An empty section's note, a section's height.
+-                graphics.text(font, row.label(), px + PAD + 2, y + 4, ARGB.multiplyAlpha(Theme.MUTED, 0.6F), false);
+-                y += SECTION;
+-                continue;
+-            }
+-            if (row.header()) {
+-                if (y + SECTION > listTop && y < listBottom) {
+-                    String label = row.label().toUpperCase(java.util.Locale.ROOT);
+-                    graphics.text(font, label, px + PAD + 2, y + 6, Theme.MUTED, false);
+-                    if (!row.detail().isEmpty()) {
+-                        graphics.text(
+-                                font,
+-                                row.detail(),
+-                                px + side - PAD - font.width(row.detail()),
+-                                y + 6,
+-                                ARGB.multiplyAlpha(Theme.MUTED, 0.7F),
+-                                false);
+-                    }
+-                }
+-                y += SECTION;
+-                continue;
+-            }
+-            if (y + ROW > listTop && y < listBottom) {
+-                drawRow(graphics, row, y, mouseX, mouseY, chosen);
+-            }
+-            y += ROW;
+-        }
+-        graphics.disableScissor();
+-    }
+-
+-    private void drawRow(
+-            GuiGraphicsExtractor graphics, Row row, int y, int mouseX, int mouseY, Social.@Nullable Peer chosen) {
+-        int x = px + 5;
+-        int w = side - 10;
+-        boolean hot = mouseX >= x
+-                && mouseX < x + w
+-                && mouseY >= y
+-                && mouseY < y + ROW
+-                && mouseY >= listTop
+-                && mouseY < listBottom;
+-        Social.Peer peer = row.peer();
+-        boolean on = peer != null && chosen != null && chosen.key().equals(peer.key());
+-        if (on || hot) {
+-            RoundRects.fill(graphics, x, y + 1, w, ROW - 2, Theme.RADIUS, on ? Theme.BUTTON_HOT : Theme.BUTTON);
+-        }
+-        int avatarY = y + (ROW - AVATAR) / 2;
+-        PlayerSkin skin = row.friend() || row.request() != null ? null : Avatars.skin(row.label());
+-        Avatars.draw(graphics, font, x + 3, avatarY, AVATAR, row.label(), skin);
+-        if (row.friend()) {
+-            Avatars.status(graphics, x + 3, avatarY, AVATAR, row.online(), on || hot ? 0xFF2A333D : 0xFF20272F);
+-        }
+-        int textX = x + 3 + AVATAR + 6;
+-        int rightEdge = x + w - 4;
+-        Social.Request request = row.request();
+-        if (request != null) {
+-            // Accept and decline right on the row: one click, no screen between.
+-            int buttonY = y + (ROW - 12) / 2;
+-            rowButton(graphics, Icons.CLOSE, rightEdge - 12, buttonY, mouseX, mouseY, Theme.NEGATIVE);
+-            if (request.incoming()) {
+-                rowButton(graphics, Icons.CHECK, rightEdge - 28, buttonY, mouseX, mouseY, Avatars.ONLINE);
+-                rightEdge -= 30;
+-            } else {
+-                rightEdge -= 14;
+-            }
+-        } else if (row.unread() > 0) {
+-            String count = row.unread() > 99 ? "99+" : String.valueOf(row.unread());
+-            int badge = Math.max(12, font.width(count) + 6);
+-            RoundRects.fill(graphics, rightEdge - badge, y + (ROW - 11) / 2, badge, 11, 5, 0xFFE0565B);
+-            graphics.text(
+-                    font,
+-                    count,
+-                    rightEdge - badge + (badge - font.width(count)) / 2 + 1,
+-                    y + (ROW - 11) / 2 + 2,
+-                    Theme.TEXT,
+-                    false);
+-            rightEdge -= badge + 4;
+-        }
+-        int nameWidth = rightEdge - textX;
+-        boolean dim = !row.friend() && request == null && !row.online();
+-        int nameColor = on || row.unread() > 0 ? Theme.TEXT : dim ? ARGB.multiplyAlpha(Theme.MUTED, 0.7F) : Theme.MUTED;
+-        if (row.friend() && row.online()) {
+-            nameColor = on ? Theme.TEXT : 0xFFE6EBF0;
+-        }
+-        graphics.text(font, font.plainSubstrByWidth(row.label(), nameWidth), textX, y + 3, nameColor, false);
+-        String detail = row.detail();
+-        int detailColor = ARGB.multiplyAlpha(Theme.MUTED, 0.75F);
+-        if (!row.friend() && request == null && row.online()) {
+-            // A player here, not a friend: a small tag says where they're from.
+-            detail = Lang.tr("On this server");
+-            detailColor = ARGB.multiplyAlpha(Theme.ACCENT, 0.8F);
+-        }
+-        graphics.pose().pushMatrix();
+-        graphics.pose().translate(textX, y + 13);
+-        graphics.pose().scale(0.75F);
+-        graphics.text(font, font.plainSubstrByWidth(detail, (int) (nameWidth / 0.75F)), 0, 0, detailColor, false);
+-        graphics.pose().popMatrix();
+-    }
+-
+-    private void rowButton(
+-            GuiGraphicsExtractor graphics, Icons icon, int x, int y, int mouseX, int mouseY, int hotColor) {
+-        boolean hot = mouseX >= x && mouseX < x + 12 && mouseY >= y && mouseY < y + 12;
+-        RoundRects.fill(graphics, x, y, 12, 12, 6, hot ? ARGB.multiplyAlpha(hotColor, 0.35F) : 0x2EFFFFFF);
+-        icon.draw(graphics, x + 2, y + 2, 8, hot ? hotColor : Theme.TEXT);
+-    }
+-
+-    /** The player's own strip at the sidebar's foot: their account and whether they're connected. */
+-    private void drawStrip(GuiGraphicsExtractor graphics) {
+-        int y = py + ph - STRIP + (STRIP - AVATAR) / 2;
+-        int x = px + PAD;
+-        String name = online.accountName();
+-        String label = name == null ? Lang.tr("Not signed in") : name;
+-        Avatars.draw(graphics, font, x, y, AVATAR, label, null);
+-        boolean connected = online.signedIn();
+-        Avatars.status(graphics, x, y, AVATAR, connected, 0xFF1C2229);
+-        int textWidth = side - 2 * PAD - AVATAR - 6 - IconButton.SIZE - 4;
+-        graphics.text(font, font.plainSubstrByWidth(label, textWidth), x + AVATAR + 6, y - 1, Theme.TEXT, false);
+-        String state =
+-                switch (online.status()) {
+-                    case SIGNED_IN ->
+-                        social.messagesFrom() == Social.MessagesFrom.NOBODY
+-                                ? Lang.tr("Messages off")
+-                                : Lang.tr("Online");
+-                    case CONNECTING -> Lang.tr("Connecting...");
+-                    case SIGNED_OUT -> Lang.tr("Signed out");
+-                    case UPDATE_NEEDED -> Lang.tr("Update needed");
+-                    case OFF -> Lang.tr("Unavailable");
+-                };
+-        graphics.pose().pushMatrix();
+-        graphics.pose().translate(x + AVATAR + 6, y + 10);
+-        graphics.pose().scale(0.75F);
+-        graphics.text(font, state, 0, 0, ARGB.multiplyAlpha(Theme.MUTED, 0.85F), false);
+-        graphics.pose().popMatrix();
+-    }
+-
+-    private void drawSignedOut(GuiGraphicsExtractor graphics) {
+-        int cx = mainX + mainWidth / 2;
+-        int y = signedOutTop();
+-        Icons.CHAT.draw(graphics, cx - 12, y, 24, ARGB.multiplyAlpha(Theme.ACCENT, 0.9F));
+-        graphics.centeredText(font, signedOutText()[0], cx, y + 32, Theme.TEXT);
+-        int lineY = y + 46;
+-        for (FormattedCharSequence line : signedOutLines()) {
+-            graphics.centeredText(font, line, cx, lineY, Theme.MUTED);
+-            lineY += 10;
+-        }
+-    }
+-
+-    /**
+-     * Where the signed-out panel's icon goes: the icon, title, text and button (if any) centred as
+-     * one, so however many lines the text wraps to, the button stays below it.
+-     */
+-    private int signedOutTop() {
+-        boolean button = online.status() == Status.SIGNED_OUT || online.status() == Status.CONNECTING;
+-        int height = 46 + signedOutLines().size() * 10 + (button ? 6 + Theme.CONTROL_HEIGHT : 0);
+-        return py + Math.max(4, (ph - height) / 2);
+-    }
+-
+-    private List<FormattedCharSequence> signedOutLines() {
+-        return font.split(Component.literal(signedOutText()[1]), Math.min(mainWidth - 40, 260));
+-    }
+-
+-    /** The signed-out panel's title and text, for the service's state. */
+-    private String[] signedOutText() {
+-        return switch (online.status()) {
+-            case OFF ->
+-                new String[] {
+-                    Lang.tr("Chat isn't available"), Lang.tr("Incari accounts aren't available in this version.")
+-                };
+-            case UPDATE_NEEDED ->
+-                new String[] {Lang.tr("Update required"), Lang.tr("Update Incari Client to use chat.")};
+-            case CONNECTING ->
+-                new String[] {
+-                    Lang.tr("Connecting..."),
+-                    Lang.tr("Your network may be blocking Incari. The game works the same without it.")
+-                };
+-            default ->
+-                new String[] {Lang.tr("Incari Chat"), Lang.tr("Sign in to add friends and message them on any server.")
+-                };
+-        };
+-    }
+-
+-    private void drawHome(GuiGraphicsExtractor graphics) {
+-        graphics.text(font, Lang.tr("Incari Chat"), mainX + PAD + 4, py + (HEADER - 8) / 2, Theme.TEXT, false);
+-        int cx = mainX + mainWidth / 2;
+-        int y = py + HEADER + (ph - HEADER) / 2 - 40;
+-        Icons.CHAT.draw(graphics, cx - 14, y, 28, ARGB.multiplyAlpha(Theme.ACCENT, 0.9F));
+-        Boolean available = social.available();
+-        String body;
+-        if (Boolean.FALSE.equals(available)) {
+-            body = Lang.tr("Friends and messages aren't available yet. You can still block and report players.");
+-        } else if (social.friends().isEmpty() && social.requests().isEmpty()) {
+-            body = Lang.tr(
+-                    "No friends yet. Add one by their Incari username, or pick an Incari player on this server.");
+-        } else {
+-            body = Lang.tr("Pick someone on the left to chat.");
+-        }
+-        int lineY = y + 38;
+-        for (FormattedCharSequence line : font.split(Component.literal(body), Math.min(mainWidth - 40, 280))) {
+-            graphics.centeredText(font, line, cx, lineY, Theme.MUTED);
+-            lineY += 10;
+-        }
+-        if (social.messagesFrom() == Social.MessagesFrom.NOBODY) {
+-            graphics.centeredText(
+-                    font, Lang.tr("Messages are off. Turn them on in Chat Settings."), cx, lineY + 8, Theme.WARNING);
+-        }
+-    }
+-
+-    private void drawAddFriend(GuiGraphicsExtractor graphics) {
+-        graphics.text(font, Lang.tr("Add Friend"), mainX + PAD + 4, py + (HEADER - 8) / 2, Theme.TEXT, false);
+-        int formWidth = Math.min(mainWidth - 4 * PAD, 260);
+-        int x = mainX + (mainWidth - formWidth) / 2;
+-        int y = py + HEADER + 16;
+-        for (FormattedCharSequence line : font.split(
+-                Component.literal(Lang.tr(
+-                        "Ask your friend for their Incari username, or pick a player on this server from the left.")),
+-                formWidth)) {
+-            graphics.text(font, line, x, y, Theme.MUTED, false);
+-            y += 10;
+-        }
+-        if (!social.friendRequests()) {
+-            graphics.text(
+-                    font,
+-                    Lang.tr("Your friend requests are off, so nobody can add you."),
+-                    x,
+-                    py + HEADER + 112,
+-                    Theme.WARNING,
+-                    false);
+-        }
+-    }
+-
+-    private void drawSettings(GuiGraphicsExtractor graphics) {
+-        graphics.text(font, Lang.tr("Chat Settings"), mainX + PAD + 4, py + (HEADER - 8) / 2, Theme.TEXT, false);
+-        int x = mainX + 2 * PAD;
+-        int y = py + HEADER + 30;
+-        setting(graphics, x, y, Lang.tr("Who can message you"), Lang.tr("Choose who can send you messages."));
+-        setting(
+-                graphics,
+-                x,
+-                y + 40,
+-                Lang.tr("Friend requests"),
+-                Lang.tr("Off: nobody can send you one. You can still send them."));
+-        setting(
+-                graphics,
+-                x,
+-                y + 80,
+-                Lang.tr("Show friends your server"),
+-                Lang.tr("Friends can see which server you're on."));
+-    }
+-
+-    private void setting(GuiGraphicsExtractor graphics, int x, int y, String name, String help) {
+-        // The column left of the 150-wide controls (initSettings); narrow panels wrap the help.
+-        int column = mainX + mainWidth - PAD * 2 - SETTING_CONTROL_WIDTH - 6 - x;
+-        graphics.text(font, Ui.fit(font, name, column), x, y + 2, Theme.TEXT, false);
+-        graphics.pose().pushMatrix();
+-        graphics.pose().translate(x, y + 13);
+-        graphics.pose().scale(0.75F);
+-        int lineY = 0;
+-        for (FormattedCharSequence line : Ui.wrap(font, help, (int) (column / 0.75F), 2)) {
+-            graphics.text(font, line, 0, lineY, Theme.MUTED, false);
+-            lineY += font.lineHeight + 1;
+-        }
+-        graphics.pose().popMatrix();
+-    }
+-
+-    private void drawChat(GuiGraphicsExtractor graphics) {
+-        Social.Peer peer = Objects.requireNonNull(selected);
+-        // The header: who, and how the player stands with them.
+-        int avatarY = py + (HEADER - AVATAR) / 2;
+-        Relation relation = relation(peer);
+-        PlayerSkin skin = peer.friend() ? null : Avatars.skin(peer.label());
+-        Avatars.draw(graphics, font, mainX + PAD + 2, avatarY, AVATAR, peer.label(), skin);
+-        Social.Friend friend = peer.friend() ? social.friend(peer.id()) : null;
+-        if (friend != null) {
+-            Avatars.status(graphics, mainX + PAD + 2, avatarY, AVATAR, friend.online(), 0xFF262E37);
+-        }
+-        int textX = mainX + PAD + 2 + AVATAR + 7;
+-        // On a narrow panel the name and its line are cut short of the header's buttons.
+-        int textWidth = Math.max(0, actionsLeft - 4 - textX);
+-        graphics.text(font, Ui.fit(font, peer.label(), textWidth), textX, avatarY - 1, Theme.TEXT, false);
+-        String server = friend != null ? friend.server() : null;
+-        String about =
+-                switch (relation) {
+-                    case FRIEND ->
+-                        friend != null && friend.online()
+-                                ? server != null
+-                                        ? aboutText.get(Lang.tr("Friend · on %s"), server)
+-                                        : Lang.tr("Friend · online")
+-                                : Lang.tr("Friend · offline");
+-                    case PLAYER ->
+-                        social.sentTo(peer) != null
+-                                ? Lang.tr("Friend request sent")
+-                                : Lang.tr("Incari player on this server");
+-                    case GONE -> Lang.tr("Left the server");
+-                };
+-        graphics.pose().pushMatrix();
+-        graphics.pose().translate(textX, avatarY + 10);
+-        graphics.pose().scale(0.75F);
+-        graphics.text(
+-                font,
+-                Ui.fit(font, about, (int) (textWidth / 0.75F)),
+-                0,
+-                0,
+-                relation == Relation.FRIEND ? ARGB.multiplyAlpha(Theme.ACCENT, 0.9F) : Theme.MUTED,
+-                false);
+-        graphics.pose().popMatrix();
+-
+-        Social.Conversation conversation = social.conversation(peer);
+-        layOutLines(peer, conversation);
+-        int areaTop = chatTop + 4;
+-        int areaBottom = chatBottom - 2;
+-        graphics.enableScissor(mainX, areaTop, px + pw, areaBottom);
+-        int base = areaBottom - linesHeight + (int) chatScroll;
+-        if (linesHeight < areaBottom - areaTop) {
+-            base = areaBottom - linesHeight;
+-        }
+-        if (!conversation.hasMore() || !peer.friend()) {
+-            // The start of the conversation, as Discord marks it.
+-            int startY = base - 44;
+-            if (startY > areaTop - 44) {
+-                Avatars.draw(graphics, font, mainX + PAD + 4, startY, 22, peer.label(), skin);
+-                graphics.text(font, peer.label(), mainX + PAD + 32, startY + 2, Theme.TEXT, false);
+-                String start = peer.friend()
+-                        ? startText.get(Lang.tr("This is the start of your messages with %s."), peer.label())
+-                        : Lang.tr("Messages with players here end when one of you leaves.");
+-                graphics.text(
+-                        font,
+-                        font.plainSubstrByWidth(start, mainWidth - 50),
+-                        mainX + PAD + 32,
+-                        startY + 13,
+-                        Theme.MUTED,
+-                        false);
+-            }
+-        } else if (conversation.loading()) {
+-            graphics.centeredText(font, Lang.tr("Loading..."), mainX + mainWidth / 2, base - 14, Theme.MUTED);
+-        }
+-        int textX0 = mainX + PAD + 4;
+-        for (ChatLine line : lines) {
+-            int y = base + line.y();
+-            if (y + 12 < areaTop || y > areaBottom) {
+-                continue;
+-            }
+-            if (line.head()) {
+-                PlayerSkin face = line.mine() || peer.friend() ? null : skin;
+-                Avatars.draw(graphics, font, textX0, y + 1, AVATAR, line.name(), face);
+-                graphics.text(
+-                        font,
+-                        line.name(),
+-                        textX0 + AVATAR + 7,
+-                        y,
+-                        line.mine() ? 0xFFE6EBF0 : Avatars.lighter(line.name()),
+-                        false);
+-                int nameEnd = textX0 + AVATAR + 7 + font.width(line.name()) + 6;
+-                graphics.pose().pushMatrix();
+-                graphics.pose().translate(nameEnd, y + 2);
+-                graphics.pose().scale(0.75F);
+-                graphics.text(font, line.time(), 0, 0, ARGB.multiplyAlpha(Theme.MUTED, 0.7F), false);
+-                graphics.pose().popMatrix();
+-            } else {
+-                graphics.text(font, line.text(), textX0 + AVATAR + 7, y, line.color(), false);
+-            }
+-        }
+-        graphics.disableScissor();
+-        // The input's frame: the field sits in a rounded well, as Discord's does.
+-        RoundRects.fill(
+-                graphics,
+-                mainX + PAD - 3,
+-                py + ph - PAD - INPUT - 3,
+-                mainWidth - 2 * PAD + 6,
+-                INPUT + 6,
+-                6,
+-                0x24000000);
+-    }
+-
+-    /** Wraps the conversation into lines, grouping each run of one person's messages under one head. */
+-    private void layOutLines(Social.Peer peer, Social.Conversation conversation) {
+-        int textWidth = mainWidth - 2 * PAD - 4 - AVATAR - 7 - 6;
+-        long revision = social.revision();
+-        if (revision == linesRevision && textWidth == linesWidth && peer.equals(linesPeer)) {
+-            return;
+-        }
+-        linesRevision = revision;
+-        linesWidth = textWidth;
+-        linesPeer = peer;
+-        lines.clear();
+-        String me = Objects.requireNonNullElse(online.accountName(), Lang.tr("You"));
+-        int y = 0;
+-        Social.Message last = null;
+-        for (Social.Message message : conversation.messages()) {
+-            boolean grouped = last != null && last.mine() == message.mine() && message.at() - last.at() < GROUP_MILLIS;
+-            if (!grouped) {
+-                if (last != null) {
+-                    y += 6;
+-                }
+-                String name = message.mine() ? me : peer.label();
+-                lines.add(new ChatLine(
+-                        true, name, message.mine(), time(message.at()), FormattedCharSequence.EMPTY, 0, y));
+-                y += 11;
+-            }
+-            int color =
+-                    switch (message.delivery()) {
+-                        case SENT -> 0xFFDCE2E8;
+-                        case SENDING -> ARGB.multiplyAlpha(Theme.MUTED, 0.8F);
+-                        case FAILED -> Theme.NEGATIVE;
+-                    };
+-            for (FormattedCharSequence wrapped : font.split(Component.literal(message.text()), textWidth)) {
+-                lines.add(new ChatLine(false, "", message.mine(), "", wrapped, color, y));
+-                y += 10;
+-            }
+-            if (message.delivery() == Social.Delivery.FAILED) {
+-                lines.add(new ChatLine(
+-                        false,
+-                        "",
+-                        true,
+-                        "",
+-                        Component.literal(Lang.tr("Not delivered")).getVisualOrderText(),
+-                        ARGB.multiplyAlpha(Theme.NEGATIVE, 0.7F),
+-                        y));
+-                y += 10;
+-            }
+-            last = message;
+-        }
+-        linesHeight = y;
+-    }
+-
+-    /** "Today at 14:02", "Yesterday at ...", or the date: in the player's own time zone. */
+-    private static String time(long at) {
+-        long now = System.currentTimeMillis();
+-        TimeZone zone = TimeZone.getDefault();
+-        long localAt = at + zone.getOffset(at);
+-        long localNow = now + zone.getOffset(now);
+-        long day = Math.floorDiv(localAt, 86_400_000L);
+-        long today = Math.floorDiv(localNow, 86_400_000L);
+-        long minutes = Math.floorMod(localAt, 86_400_000L) / 60_000L;
+-        String clock = two(minutes / 60) + ":" + two(minutes % 60);
+-        if (day == today) {
+-            return Lang.format("Today at %s", clock);
+-        }
+-        if (day == today - 1) {
+-            return Lang.format("Yesterday at %s", clock);
+-        }
+-        // Days since 1970 to a calendar date, without java.time (TeaVM has none).
+-        java.util.GregorianCalendar calendar = new java.util.GregorianCalendar(TimeZone.getTimeZone("UTC"));
+-        calendar.setTimeInMillis(day * 86_400_000L);
+-        return (calendar.get(java.util.Calendar.MONTH) + 1)
+-                + "/"
+-                + calendar.get(java.util.Calendar.DAY_OF_MONTH)
+-                + "/"
+-                + calendar.get(java.util.Calendar.YEAR)
+-                + " "
+-                + clock;
+-    }
+-
+-    private static String two(long value) {
+-        return value < 10 ? "0" + value : Long.toString(value);
+-    }
+-
+-    @Override
+-    public void removed() {
+-        keepDraft();
+-        online.viewing(null);
+-    }
+-
+-    @Override
+-    public void onClose() {
+-        minecraft.gui.setScreen(parent);
+-    }
+-
+-    @Override
+-    public boolean isPauseScreen() {
+-        // Like the module menu: singleplayer pauses while it's open.
+-        return true;
+-    }
+-
+-    /**
+-     * A translated template with one argument put in, kept while neither changes: drawn every frame,
+-     * so it isn't put together again each time. The caller passes {@code Lang.tr(template)}.
+-     */
+-    private static final class Formatted {
+-
+-        private @Nullable String template;
+-        private @Nullable Object arg;
+-        private String text = "";
+-
+-        @SuppressWarnings("ReferenceEquality") // Lang.tr gives the same instance while the language stays.
+-        String get(String translated, Object value) {
+-            if (translated != template || !value.equals(arg)) {
+-                template = translated;
+-                arg = value;
+-                text = Lang.fill(translated, value);
+-            }
+-            return text;
+-        }
+-    }
+-
+-    /** A small round button with an icon, and a tooltip naming it. */
+-    private static final class IconButton extends AbstractButton {
+-
+-        static final int SIZE = 16;
+-
+-        private final Icons icon;
+-        private final Runnable action;
+-        /** The icon's color whatever the pointer does, for a warning (Block armed); 0 for none. */
+-        int tint;
+-
+-        IconButton(Icons icon, String name, Runnable action) {
+-            super(0, 0, SIZE, SIZE, Component.literal(name));
+-            this.icon = icon;
+-            this.action = action;
+-            setTooltip(Tooltip.create(Component.literal(name)));
+-        }
+-
+-        @Override
+-        public void onPress(InputWithModifiers input) {
+-            action.run();
+-        }
+-
+-        @Override
+-        protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+-            boolean hot = isHoveredOrFocused();
+-            if (hot) {
+-                RoundRects.fill(graphics, getX(), getY(), SIZE, SIZE, SIZE / 2, Theme.BUTTON_HOT);
+-            }
+-            icon.draw(graphics, getX() + 3, getY() + 3, SIZE - 6, tint != 0 ? tint : hot ? Theme.TEXT : Theme.MUTED);
+-        }
+-
+-        @Override
+-        protected void updateWidgetNarration(NarrationElementOutput output) {
+-            defaultButtonNarrationText(output);
+-        }
+-    }
+-}
+diff --git a/client/src/main/java/incari/client/online/ChatToast.java b/client/src/main/java/incari/client/online/ChatToast.java
+deleted file mode 100644
+index 912babe..0000000
+--- a/client/src/main/java/incari/client/online/ChatToast.java
++++ /dev/null
+@@ -1,82 +0,0 @@
+-package incari.client.online;
+-
+-import incari.client.ui.Icons;
+-import incari.client.ui.RoundRects;
+-import incari.client.ui.Theme;
+-import incari.online.Social;
+-import net.minecraft.client.gui.Font;
+-import net.minecraft.client.gui.GuiGraphicsExtractor;
+-import net.minecraft.client.gui.components.toasts.Toast;
+-import net.minecraft.client.gui.components.toasts.ToastManager;
+-
+-/**
+- * A message or a friend request that arrived while the chat menu was closed (ADR 0059): who, and
+- * the start of what they said, on a glass card in the corner for five seconds. One card a sender
+- * (and kind): more from them while it's up or waiting to show update it, with a count, instead of
+- * queueing a card each.
+- */
+-final class ChatToast implements Toast {
+-
+-    private static final long SHOWN_MILLIS = 5000;
+-
+-    private Social.Notice notice;
+-    private final String token;
+-    /** How many notices the card stands for. */
+-    private int count = 1;
+-    /** Whether a notice joined since the last update: the five seconds start again. */
+-    private boolean changed;
+-    /** The card's visible time when its five seconds last started. */
+-    private long shownFrom;
+-
+-    private Visibility visibility = Visibility.SHOW;
+-
+-    ChatToast(Social.Notice notice) {
+-        this.notice = notice;
+-        this.token = token(notice);
+-    }
+-
+-    /** What tells one sender's card from another's: who, and whether it's about friends or a message. */
+-    static String token(Social.Notice notice) {
+-        return (notice.request() ? "request:" : "message:") + notice.who();
+-    }
+-
+-    /** One more from the same sender: the card shows the newest and counts them. */
+-    void merge(Social.Notice next) {
+-        notice = next;
+-        count++;
+-        changed = true;
+-    }
+-
+-    @Override
+-    public Object getToken() {
+-        return token;
+-    }
+-
+-    @Override
+-    public Visibility getWantedVisibility() {
+-        return visibility;
+-    }
+-
+-    @Override
+-    public void update(ToastManager manager, long fullyVisibleForMs) {
+-        if (changed) {
+-            changed = false;
+-            shownFrom = fullyVisibleForMs;
+-        }
+-        visibility = fullyVisibleForMs - shownFrom >= SHOWN_MILLIS * manager.getNotificationDisplayTimeMultiplier()
+-                ? Visibility.HIDE
+-                : Visibility.SHOW;
+-    }
+-
+-    @Override
+-    public void extractRenderState(GuiGraphicsExtractor graphics, Font font, long fullyVisibleForMs) {
+-        RoundRects.box(
+-                graphics, 0, 0, width(), height(), Theme.PANEL_RADIUS, Theme.FLOATING, Theme.GLASS_EDGE, 0, 0, 0);
+-        Avatars.draw(graphics, font, 8, 8, 16, notice.who(), null);
+-        (notice.request() ? Icons.PERSON_ADD : Icons.CHAT).draw(graphics, width() - 16, 7, 9, Theme.ACCENT);
+-        String suffix = count > 1 ? " (" + count + ")" : "";
+-        int titleWidth = width() - 52 - font.width(suffix);
+-        graphics.text(font, font.plainSubstrByWidth(notice.title(), titleWidth) + suffix, 31, 7, Theme.TEXT, false);
+-        graphics.text(font, font.plainSubstrByWidth(notice.text(), width() - 38), 31, 18, Theme.MUTED, false);
+-    }
+-}
+diff --git a/client/src/main/java/incari/client/online/IncariOnline.java b/client/src/main/java/incari/client/online/IncariOnline.java
+index ece5d6b..18ecf2b 100644
+--- a/client/src/main/java/incari/client/online/IncariOnline.java
++++ b/client/src/main/java/incari/client/online/IncariOnline.java
+@@ -5,17 +5,18 @@ import incari.client.modules.ModuleStorage;
+ import incari.client.platform.ClientPlatform;
+ import incari.framework.lang.Lang;
+ import incari.online.OnlineService;
+-import incari.online.Social;
+ import java.util.HashMap;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.UUID;
+ import net.minecraft.SharedConstants;
+ import net.minecraft.client.Minecraft;
++import net.minecraft.client.gui.components.toasts.SystemToast;
+ import net.minecraft.client.gui.screens.TitleScreen;
+ import net.minecraft.client.multiplayer.ClientPacketListener;
+ import net.minecraft.client.multiplayer.PlayerInfo;
+ import net.minecraft.client.multiplayer.ServerData;
++import net.minecraft.network.chat.Component;
+ import net.minecraft.util.Util;
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
+@@ -52,14 +53,11 @@ public final class IncariOnline {
+      */
+     static void keepRecoveryCodes(List<String> codes) {
+         unsavedCodes = List.copyOf(codes);
+-        Minecraft.getInstance()
+-                .gui
+-                .toastManager()
+-                .addToast(new ChatToast(new Social.Notice(
+-                        "Incari",
+-                        false,
+-                        Lang.tr("Account created"),
+-                        Lang.tr("Open Incari Account to save your recovery codes."))));
++        SystemToast.add(
++                Minecraft.getInstance().gui.toastManager(),
++                SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
++                Component.literal(Lang.tr("Account created")),
++                Component.literal(Lang.tr("Open Incari Account to save your recovery codes.")));
      }
  
-     private static <T extends net.minecraft.client.gui.components.AbstractWidget> T place(T widget, int x, int y) {
+     /** The recovery codes waiting to be shown, taken; null if there are none. */
+@@ -115,7 +113,6 @@ public final class IncariOnline {
+         }
+         online.tick();
+         trackWorld(minecraft, online);
+-        ChatMenu.tick(minecraft, online);
+         UsageCounts.tick(online);
+     }
+ 
 diff --git a/client/src/main/java/incari/client/profile/TitleProfile.java b/client/src/main/java/incari/client/profile/TitleProfile.java
 index 45a6d1d..0043ff9 100644
 --- a/client/src/main/java/incari/client/profile/TitleProfile.java
@@ -1595,18 +3412,19 @@ index 45a6d1d..0043ff9 100644
      private static final class PlayerView extends AbstractWidget {
          /** The model's height in blocks, and how much of the widget's height it fills. */
 diff --git a/client/src/main/java/incari/client/settings/IncariSettingsScreen.java b/client/src/main/java/incari/client/settings/IncariSettingsScreen.java
-index 370ead1..094b2b2 100644
+index 370ead1..eb7d160 100644
 --- a/client/src/main/java/incari/client/settings/IncariSettingsScreen.java
 +++ b/client/src/main/java/incari/client/settings/IncariSettingsScreen.java
-@@ -4,7 +4,6 @@ import incari.client.IncariBuild;
+@@ -4,8 +4,6 @@ import incari.client.IncariBuild;
  import incari.client.cosmetics.WardrobeScreen;
  import incari.client.modules.IncariModules;
  import incari.client.modules.ModuleScreenshots;
 -import incari.client.online.AccountScreen;
- import incari.client.online.ChatMenu;
+-import incari.client.online.ChatMenu;
  import incari.client.online.IncariOnline;
  import incari.client.recorder.RecorderScreen;
-@@ -15,8 +14,6 @@ import incari.client.ui.ListScreen;
+ import incari.client.recorder.ScreenRecorder;
+@@ -15,13 +13,8 @@ import incari.client.ui.ListScreen;
  import incari.client.ui.Theme;
  import incari.client.ui.Ui;
  import incari.framework.lang.Lang;
@@ -1614,11 +3432,39 @@ index 370ead1..094b2b2 100644
 -import incari.online.OnlineService;
  import java.util.ArrayList;
  import java.util.List;
- import net.minecraft.client.gui.GuiGraphicsExtractor;
-@@ -91,13 +88,6 @@ public final class IncariSettingsScreen extends ListScreen {
-         tiles.add(tile(Icons.CHAT, Lang.tr("Incari Chat"), Lang.tr("Friends and messages with Incari players."), () -> {
-             ChatMenu.open(this);
-         }));
+-import net.minecraft.client.gui.GuiGraphicsExtractor;
+-import net.minecraft.client.gui.components.AbstractWidget;
+-import net.minecraft.client.gui.components.StringWidget;
+ import net.minecraft.client.gui.layouts.LinearLayout;
+ import net.minecraft.client.gui.screens.Screen;
+ import net.minecraft.network.chat.CommonComponents;
+@@ -29,9 +22,8 @@ import net.minecraft.network.chat.Component;
+ import org.jspecify.annotations.Nullable;
+ 
+ /**
+- * Incari Settings: the pause menu's one way into everything Incari adds (the module menu, the HUD
+- * editor, the Wardrobe, the screenshot gallery, the screen recorder, Incari Chat and the account),
+- * and the client's own switches ({@link ClientSettings}). The title carries Incari's badge.
++ * Incari Settings: the client's own switches ({@link ClientSettings}) and shortcuts to the module
++ * menu, the HUD editor, the Wardrobe, the screenshot gallery and the screen recorder.
+  */
+ public final class IncariSettingsScreen extends ListScreen {
+ 
+@@ -42,7 +34,6 @@ public final class IncariSettingsScreen extends ListScreen {
+     public static final Component TITLE = Component.literal("Incari Settings");
+ 
+     private long revision;
+-    private @Nullable StringWidget titleWidget;
+ 
+     public IncariSettingsScreen(@Nullable Screen parent) {
+         super(title(), parent);
+@@ -88,16 +79,6 @@ public final class IncariSettingsScreen extends ListScreen {
+                 () -> minecraft.gui.setScreen(new RecorderScreen(this)));
+         record.active = ScreenRecorder.supported();
+         tiles.add(record);
+-        tiles.add(tile(Icons.CHAT, Lang.tr("Incari Chat"), Lang.tr("Friends and messages with Incari players."), () -> {
+-            ChatMenu.open(this);
+-        }));
 -        tiles.add(Ui.tile(
 -                Icons.PERSON,
 -                Component.literal(Lang.tr("Incari Account")),
@@ -1629,7 +3475,7 @@ index 370ead1..094b2b2 100644
          // Two to a row.
          for (int i = 0; i < tiles.size(); i += 2) {
              rows.add(list.across(tiles.subList(i, Math.min(i + 2, tiles.size()))));
-@@ -114,7 +104,6 @@ public final class IncariSettingsScreen extends ListScreen {
+@@ -114,7 +95,6 @@ public final class IncariSettingsScreen extends ListScreen {
                  Lang.tr("Show Incari badges"),
                  Lang.tr("Incari's badge beside other signed-in Incari players' names."),
                  ClientSettings.SHOW_BADGES));
@@ -1637,7 +3483,7 @@ index 370ead1..094b2b2 100644
          rows.add(toggle(
                  list,
                  Lang.tr("Auto reconnect"),
-@@ -142,29 +131,6 @@ public final class IncariSettingsScreen extends ListScreen {
+@@ -142,29 +122,6 @@ public final class IncariSettingsScreen extends ListScreen {
          return list.row(Component.literal(label), tooltip, List.of(button), () -> button.setValue(flag.get()));
      }
  
@@ -1667,6 +3513,207 @@ index 370ead1..094b2b2 100644
      @Override
      protected long revision() {
          return revision
+@@ -177,29 +134,6 @@ public final class IncariSettingsScreen extends ListScreen {
+         footer.addChild(Ui.button(CommonComponents.GUI_DONE, Theme.FOOTER_BUTTON_WIDTH, this::onClose));
+     }
+ 
+-    @Override
+-    protected void init() {
+-        super.init();
+-        titleWidget = null;
+-        for (var child : children()) {
+-            if (child instanceof StringWidget text
+-                    && text.getMessage().getString().equals(this.title.getString())) {
+-                titleWidget = text;
+-                break;
+-            }
+-        }
+-    }
+-
+-    @Override
+-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+-        super.extractRenderState(graphics, mouseX, mouseY, a);
+-        AbstractWidget title = titleWidget;
+-        if (title != null) {
+-            // Incari's badge to the title's left, a little taller than the text.
+-            Icons.INCARI.draw(graphics, title.getX() - 14, title.getY() - 2, 11, Theme.ACCENT);
+-        }
+-    }
+-
+     @Override
+     public boolean isPauseScreen() {
+         return parent == null || parent.isPauseScreen();
+diff --git a/client/src/main/java/incari/client/ui/Icons.java b/client/src/main/java/incari/client/ui/Icons.java
+index f01c479..3e7fa45 100644
+--- a/client/src/main/java/incari/client/ui/Icons.java
++++ b/client/src/main/java/incari/client/ui/Icons.java
+@@ -62,9 +62,7 @@ public enum Icons {
+     /** Send: a paper plane. */
+     SEND,
+     /** Cosmetics, the wardrobe: a coat hanger. */
+-    HANGER,
+-    /** Incari's mark, in its own colours ({@link Logo}): only the colour's alpha applies. */
+-    INCARI;
++    HANGER;
+ 
+     private static final int MAX_PIXELS = 128;
+ 
+@@ -73,13 +71,6 @@ public enum Icons {
+ 
+     /** Draws the icon {@code size} GUI units square at ({@code x}, {@code y}), in {@code argb}. */
+     public void draw(GuiGraphicsExtractor graphics, int x, int y, int size, int argb) {
+-        if (this == INCARI) {
+-            // The mark leaves room around the tree for the comet's orbit: drawn a little past the
+-            // icon's square, so the tree stands as tall as the line icons beside it.
+-            int grow = Math.max(1, size / 4);
+-            Logo.draw(graphics, x - grow, y - grow, size + grow * 2, (argb >>> 24) / 255.0F);
+-            return;
+-        }
+         int scale = Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
+         int pixels = Math.min(MAX_PIXELS, size * scale);
+         if (pixels <= 0 || (argb >>> 24) == 0) {
+@@ -248,8 +239,6 @@ public enum Icons {
+                 yield Math.min(pole, d - stroke * 0.5F);
+             }
+             case PERSON -> person(x, y, stroke);
+-            // Drawn from its image by Logo, never painted here.
+-            case INCARI -> Float.MAX_VALUE;
+             case HANGER -> {
+                 // A hook over a wide triangle, its bottom bar straight.
+                 float hook =
+diff --git a/client/src/main/java/incari/client/ui/Logo.java b/client/src/main/java/incari/client/ui/Logo.java
+deleted file mode 100644
+index 8ff18b8..0000000
+--- a/client/src/main/java/incari/client/ui/Logo.java
++++ /dev/null
+@@ -1,127 +0,0 @@
+-package incari.client.ui;
+-
+-import com.mojang.blaze3d.platform.NativeImage;
+-import com.mojang.logging.LogUtils;
+-import incari.client.ui.UiAtlas.Region;
+-import java.io.IOException;
+-import java.io.InputStream;
+-import net.minecraft.client.Minecraft;
+-import net.minecraft.client.gui.GuiGraphicsExtractor;
+-import org.joml.Matrix3x2f;
+-import org.jspecify.annotations.Nullable;
+-import org.slf4j.Logger;
+-
+-/**
+- * Incari's mark in full: the snow-white pine with a comet circling it ({@code tools/icon}), drawn
+- * from the Incari pack's 256-pixel image. Unlike {@link Icons} it has its own colours, so a draw
+- * only fades it. Each size is scaled down once, averaging the source's pixels, and copied into
+- * the UI atlas at the size it's shown at in screen pixels, so it stays sharp at any GUI scale.
+- *
+- * <p>Render thread. After the mark's first use at a size, nothing allocates.
+- */
+-public final class Logo {
+-
+-    private static final Logger LOGGER = LogUtils.getLogger();
+-    private static final String SOURCE = "/incari-pack/assets/incari/textures/gui/icon_256.png";
+-    private static final int MAX_PIXELS = 256;
+-
+-    /** The mark by its size in pixels, made as needed. */
+-    private static final @Nullable Region[] MADE = new Region[MAX_PIXELS + 1];
+-
+-    /** The source image's ARGB pixels, row by row; empty if it couldn't be read. */
+-    private static int @Nullable [] source;
+-
+-    private Logo() {}
+-
+-    /** Draws the mark {@code size} GUI units square at ({@code x}, {@code y}), at {@code alpha} (0 to 1). */
+-    public static void draw(GuiGraphicsExtractor graphics, int x, int y, int size, float alpha) {
+-        int scale = Math.max(1, Minecraft.getInstance().getWindow().getGuiScale());
+-        int pixels = Math.min(MAX_PIXELS, size * scale);
+-        int a = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
+-        if (pixels <= 0 || a == 0) {
+-            return;
+-        }
+-        Region region = MADE[pixels];
+-        if (region == null) {
+-            int[] argb = source();
+-            if (argb.length == 0) {
+-                return;
+-            }
+-            region = UiAtlas.add(scaled(argb, pixels));
+-            MADE[pixels] = region;
+-        }
+-        Matrix3x2f pose = new Matrix3x2f(graphics.pose()).scale(1.0F / scale);
+-        int px = x * scale;
+-        int py = y * scale;
+-        RoundRects.quad(
+-                graphics, pose, region, px, py, px + pixels, py + pixels, 0, 0, pixels, pixels, a << 24 | 0xFFFFFF);
+-    }
+-
+-    private static int[] source() {
+-        int[] argb = source;
+-        if (argb == null) {
+-            argb = new int[0];
+-            try (InputStream in = Logo.class.getResourceAsStream(SOURCE)) {
+-                if (in == null) {
+-                    LOGGER.warn("Incari's pack has no {}", SOURCE);
+-                } else {
+-                    try (NativeImage image = NativeImage.read(in)) {
+-                        if (image.getWidth() != MAX_PIXELS || image.getHeight() != MAX_PIXELS) {
+-                            throw new IOException("it's " + image.getWidth() + "x" + image.getHeight());
+-                        }
+-                        argb = new int[MAX_PIXELS * MAX_PIXELS];
+-                        for (int row = 0; row < MAX_PIXELS; row++) {
+-                            for (int column = 0; column < MAX_PIXELS; column++) {
+-                                argb[row * MAX_PIXELS + column] = image.getPixel(column, row);
+-                            }
+-                        }
+-                    }
+-                }
+-            } catch (IOException e) {
+-                LOGGER.warn("Couldn't read Incari's mark: {}", e.toString());
+-            }
+-            source = argb;
+-        }
+-        return argb;
+-    }
+-
+-    /**
+-     * The source scaled down to {@code pixels} square: each pixel the average of the source pixels it
+-     * covers, weighted by their alpha so the transparent edge doesn't darken the white.
+-     */
+-    private static NativeImage scaled(int[] argb, int pixels) {
+-        NativeImage image = new NativeImage(pixels, pixels, false);
+-        for (int py = 0; py < pixels; py++) {
+-            int y0 = py * MAX_PIXELS / pixels;
+-            int y1 = Math.max(y0 + 1, (py + 1) * MAX_PIXELS / pixels);
+-            for (int px = 0; px < pixels; px++) {
+-                int x0 = px * MAX_PIXELS / pixels;
+-                int x1 = Math.max(x0 + 1, (px + 1) * MAX_PIXELS / pixels);
+-                long alpha = 0;
+-                long red = 0;
+-                long green = 0;
+-                long blue = 0;
+-                for (int sy = y0; sy < y1; sy++) {
+-                    for (int sx = x0; sx < x1; sx++) {
+-                        int pixel = argb[sy * MAX_PIXELS + sx];
+-                        int a = pixel >>> 24;
+-                        alpha += a;
+-                        red += (long) (pixel >> 16 & 0xFF) * a;
+-                        green += (long) (pixel >> 8 & 0xFF) * a;
+-                        blue += (long) (pixel & 0xFF) * a;
+-                    }
+-                }
+-                int count = (y1 - y0) * (x1 - x0);
+-                int pixel = 0;
+-                if (alpha > 0) {
+-                    pixel = (int) ((alpha + count / 2) / count) << 24
+-                            | (int) (red / alpha) << 16
+-                            | (int) (green / alpha) << 8
+-                            | (int) (blue / alpha);
+-                }
+-                image.setPixel(px, py, pixel);
+-            }
+-        }
+-        return image;
+-    }
+-}
 diff --git a/client/src/main/java/incari/client/ui/Look.java b/client/src/main/java/incari/client/ui/Look.java
 index d5dd9ef..a5c1c3f 100644
 --- a/client/src/main/java/incari/client/ui/Look.java
@@ -2061,6 +4108,26 @@ index ed0d610..a8a86ae 100644
              if (host.isEmpty()) {
                  return false;
              }
+diff --git a/client/src/main/resources/incari-pack/assets/incari/textures/gui/icon_128.png b/client/src/main/resources/incari-pack/assets/incari/textures/gui/icon_128.png
+deleted file mode 100644
+index 3a392a8..0000000
+Binary files a/client/src/main/resources/incari-pack/assets/incari/textures/gui/icon_128.png and /dev/null differ
+diff --git a/client/src/main/resources/incari-pack/assets/incari/textures/gui/icon_16.png b/client/src/main/resources/incari-pack/assets/incari/textures/gui/icon_16.png
+deleted file mode 100644
+index 7c4fb3d..0000000
+Binary files a/client/src/main/resources/incari-pack/assets/incari/textures/gui/icon_16.png and /dev/null differ
+diff --git a/client/src/main/resources/incari-pack/assets/incari/textures/gui/icon_256.png b/client/src/main/resources/incari-pack/assets/incari/textures/gui/icon_256.png
+deleted file mode 100644
+index 6bc264f..0000000
+Binary files a/client/src/main/resources/incari-pack/assets/incari/textures/gui/icon_256.png and /dev/null differ
+diff --git a/client/src/main/resources/incari-pack/assets/incari/textures/gui/icon_32.png b/client/src/main/resources/incari-pack/assets/incari/textures/gui/icon_32.png
+deleted file mode 100644
+index af3fdf0..0000000
+Binary files a/client/src/main/resources/incari-pack/assets/incari/textures/gui/icon_32.png and /dev/null differ
+diff --git a/client/src/main/resources/incari-pack/assets/incari/textures/gui/icon_48.png b/client/src/main/resources/incari-pack/assets/incari/textures/gui/icon_48.png
+deleted file mode 100644
+index db14e4c..0000000
+Binary files a/client/src/main/resources/incari-pack/assets/incari/textures/gui/icon_48.png and /dev/null differ
 diff --git a/client/src/test/java/incari/client/profile/PlayerNameTest.java b/client/src/test/java/incari/client/profile/PlayerNameTest.java
 index 860fd0a..fb4f8d9 100644
 --- a/client/src/test/java/incari/client/profile/PlayerNameTest.java
@@ -2095,6 +4162,20 @@ index 6edfc01..4086433 100644
  
  # The experimental Rust build (ADR 0068): Horizon's browser port at this commit, fetched into
  # work/horizon and never committed, with rust/mods applied by horizon-mixins at its pinned commit
+diff --git a/patches/budget.properties b/patches/budget.properties
+index 4303fbb..ebe4ed7 100644
+--- a/patches/budget.properties
++++ b/patches/budget.properties
+@@ -3,6 +3,6 @@
+ # text in the repo. Prefer a hook into an Incari module (or a ScreenEdits edit) to a bigger patch.
+ # Raising a number is fine: do it in the same pull request and say why there. Each patch's subject
+ # says what its hook is for; this file's history says when each number grew.
+-max.patches=207
+-max.changed.lines=1996
+-max.context.lines=1234
++max.patches=210
++max.changed.lines=2019
++max.context.lines=1247
 diff --git a/patches/gui/0209-open-the-module-menu-with-right-shift-on-any-screen.patch b/patches/gui/0209-open-the-module-menu-with-right-shift-on-any-screen.patch
 new file mode 100644
 index 0000000..af0ca6d
@@ -2154,6 +4235,47 @@ index 0000000..d253783
 ++        this.addRenderableWidget(new net.minecraft.client.gui.components.StringWidget(this.width / 2 - 150, 130, 300, 9, Component.literal("java://host:port = Java server. wss:// = Eaglercraft."), this.font));
 ++        // Incari end
 +         this.addRenderableWidget(
+diff --git a/patches/online/0210-remove-incari-chat-friends-key-does-nothing.patch b/patches/online/0210-remove-incari-chat-friends-key-does-nothing.patch
+new file mode 100644
+index 0000000..3db1ae8
+--- /dev/null
++++ b/patches/online/0210-remove-incari-chat-friends-key-does-nothing.patch
+@@ -0,0 +1,35 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: incari-client <335801235+incari-client@users.noreply.github.com>
++Date: Sat, 26 Dec 2026 13:29:44 -0600
++Subject: [PATCH] online: Remove Incari Chat (Friends key does nothing)
++
++Signed-off-by: incari-client <335801235+incari-client@users.noreply.github.com>
++
++diff --git a/src/main/java/net/minecraft/client/Minecraft.java b/src/main/java/net/minecraft/client/Minecraft.java
++index 22cd86951c3fd35a2461577ae0ea9b0295d4b920..da44eb5ff624500d6c2bc7d9144e3b3f2092fa9f 100644
++--- a/src/main/java/net/minecraft/client/Minecraft.java
+++++ b/src/main/java/net/minecraft/client/Minecraft.java
++@@ -2368,3 +2368,6 @@
++             } else {
++-                return this.options.keyFriends.matches(key) ? this.toggleFriendsScreen() : false;
+++                // Incari start: the Friends key (O) does nothing (Mojang's friends need a Microsoft account)
+++                if (this.options.keyFriends.matches(key)) return true;
+++                return false;
+++                // Incari end
++             }
++@@ -2383,5 +2386,2 @@
++     private boolean toggleFriendsScreen() {
++-        // Incari start: the Friends key opens Incari's chat menu (Mojang's friends need a Microsoft account)
++-        if (incari.client.online.ChatMenu.toggle(this)) return true;
++-        // Incari end
++         if (!this.isDemo() && !this.isOfflineDeveloperMode()) {
++diff --git a/src/main/java/net/minecraft/client/gui/screens/options/OnlineOptionsScreen.java b/src/main/java/net/minecraft/client/gui/screens/options/OnlineOptionsScreen.java
++index c487339f7bc123bd048858c1908ca2c74f9a2228..a81eef5eb9428d18ee774f79564e446fb5f8e594 100644
++--- a/src/main/java/net/minecraft/client/gui/screens/options/OnlineOptionsScreen.java
+++++ b/src/main/java/net/minecraft/client/gui/screens/options/OnlineOptionsScreen.java
++@@ -53,5 +53,2 @@
++     public static void confirmFriendsListEnabled(final Minecraft minecraft, final Runnable onEnabled, final @Nullable Screen lastScreen) {
++-        // Incari start: Mojang's friends (a Microsoft account's) are Incari Chat's friends here
++-        if (incari.client.online.ChatMenu.openInstead(lastScreen)) return;
++-        // Incari end
++         PlayerSocialManager playerSocialManager = minecraft.getPlayerSocialManager();
 diff --git a/via/src/main/java/com/viaversion/viaversion/libs/fastutil/ints/IntSets$UnmodifiableSet.java b/via/src/main/java/com/viaversion/viaversion/libs/fastutil/ints/IntSets$UnmodifiableSet.java
 new file mode 100644
 index 0000000..e8e1e35
