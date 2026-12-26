@@ -32,10 +32,10 @@ index df072e9..8d04e17 100644
      systemProperty("incari.cwd", repoRoot.asFile.path)
      // `-Pteavm.explainAsync=<method prefix>,...`: explain in async.txt why methods suspend.
 diff --git a/client/src/main/java/incari/client/account/MicrosoftAccounts.java b/client/src/main/java/incari/client/account/MicrosoftAccounts.java
-index e56e9fd..0308467 100644
+index e56e9fd..00956f8 100644
 --- a/client/src/main/java/incari/client/account/MicrosoftAccounts.java
 +++ b/client/src/main/java/incari/client/account/MicrosoftAccounts.java
-@@ -38,9 +38,12 @@ public final class MicrosoftAccounts {
+@@ -38,9 +38,13 @@ public final class MicrosoftAccounts {
  
      private static final Logger LOGGER = LogUtils.getLogger();
      private static final String FILE = "microsoft-account.json";
@@ -45,10 +45,11 @@ index e56e9fd..0308467 100644
      private static @Nullable Path file;
 +    /** Whether to keep the token on disk between starts: off by default (memory only). */
 +    private static volatile @Nullable Boolean remember;
++
      private static volatile @Nullable MicrosoftAccount account;
      private static volatile @Nullable User user;
      /** The account's chat keys, made when it's first asked for. */
-@@ -55,6 +58,11 @@ public final class MicrosoftAccounts {
+@@ -55,6 +59,11 @@ public final class MicrosoftAccounts {
          }
          Path saved = gameDirectory.resolve("incari").resolve(FILE);
          file = saved;
@@ -60,7 +61,7 @@ index e56e9fd..0308467 100644
          if (!Files.isRegularFile(saved)) {
              return;
          }
-@@ -81,21 +89,65 @@ public final class MicrosoftAccounts {
+@@ -81,21 +90,67 @@ public final class MicrosoftAccounts {
          return user;
      }
  
@@ -97,7 +98,9 @@ index e56e9fd..0308467 100644
 +            Path pref = target.resolveSibling(REMEMBER_FILE);
 +            try {
 +                on = Files.isRegularFile(pref)
-+                        && Files.readString(pref, StandardCharsets.UTF_8).strip().equalsIgnoreCase("on");
++                        && Files.readString(pref, StandardCharsets.UTF_8)
++                                .strip()
++                                .equalsIgnoreCase("on");
 +            } catch (IOException e) {
 +                LOGGER.warn("Couldn't read {}: {}", pref, e.toString());
 +            }
@@ -133,7 +136,7 @@ index e56e9fd..0308467 100644
          Path target = file;
          if (target != null) {
              try {
-@@ -106,6 +158,14 @@ public final class MicrosoftAccounts {
+@@ -106,6 +161,14 @@ public final class MicrosoftAccounts {
          }
      }
  
@@ -148,7 +151,7 @@ index e56e9fd..0308467 100644
      /**
       * The account with a Minecraft token good for a while yet, renewed through Microsoft if it was
       * about to expire (and saved). Fails if there's no account or the renewal was refused.
-@@ -200,6 +260,7 @@ public final class MicrosoftAccounts {
+@@ -200,6 +263,7 @@ public final class MicrosoftAccounts {
      /** Forgets everything, as a new start would. Tests only. */
      public static synchronized void reset() {
          file = null;
@@ -157,7 +160,7 @@ index e56e9fd..0308467 100644
          user = null;
          keys = null;
 diff --git a/client/src/main/java/incari/client/account/MicrosoftScreen.java b/client/src/main/java/incari/client/account/MicrosoftScreen.java
-index ce33605..0b728a4 100644
+index ce33605..29c7ed9 100644
 --- a/client/src/main/java/incari/client/account/MicrosoftScreen.java
 +++ b/client/src/main/java/incari/client/account/MicrosoftScreen.java
 @@ -12,6 +12,7 @@ import java.util.concurrent.CompletionException;
@@ -184,7 +187,7 @@ index ce33605..0b728a4 100644
          boolean inWorld = this.minecraft.level != null;
  
          switch (state) {
-@@ -110,6 +113,20 @@ public final class MicrosoftScreen extends Screen {
+@@ -110,6 +113,21 @@ public final class MicrosoftScreen extends Screen {
                      contents.addChild(text(Component.literal(Lang.tr("Leave the world to change accounts."))
                              .withStyle(ChatFormatting.GRAY)));
                  }
@@ -199,51 +202,745 @@ index ce33605..0b728a4 100644
 +                                    remember = value;
 +                                    MicrosoftAccounts.setRemember(value);
 +                                }));
-+                contents.addChild(text(Component.literal(Lang.tr(
-+                                "Off by default: the sign-in stays in memory for this session only. On: the token is saved on this device."))
++                contents.addChild(text(Component.literal(
++                                Lang.tr(
++                                        "Off by default: the sign-in stays in memory for this session only. On: the token is saved on this device."))
 +                        .withStyle(ChatFormatting.GRAY)));
                  footer.addChild(Button.builder(CommonComponents.GUI_DONE, button -> onClose())
                          .build());
              }
+diff --git a/client/src/main/java/incari/client/cosmetics/WardrobeScreen.java b/client/src/main/java/incari/client/cosmetics/WardrobeScreen.java
+index 8feb2ac..8049268 100644
+--- a/client/src/main/java/incari/client/cosmetics/WardrobeScreen.java
++++ b/client/src/main/java/incari/client/cosmetics/WardrobeScreen.java
+@@ -1,7 +1,6 @@
+ package incari.client.cosmetics;
+ 
+ import incari.client.IncariKeys;
+-import incari.client.online.AccountScreen;
+ import incari.client.online.IncariOnline;
+ import incari.client.profile.PlayerName;
+ import incari.client.ui.Icons;
+@@ -11,7 +10,6 @@ import incari.client.ui.ScreenPanels;
+ import incari.client.ui.Theme;
+ import incari.client.ui.Ui;
+ import incari.framework.lang.Lang;
+-import incari.framework.online.Online;
+ import incari.online.Catalog;
+ import incari.online.Cosmetic;
+ import incari.online.Loadout;
+@@ -106,7 +104,6 @@ public final class WardrobeScreen extends Screen {
+     private int previewWidth = PREVIEW;
+ 
+     private @Nullable PlayerPreview preview;
+-    private @Nullable Button signIn;
+     private @Nullable EditBox outfitName;
+ 
+     /** What the pointer is on, tried on in the preview: a card's loadout. */
+@@ -174,16 +171,6 @@ public final class WardrobeScreen extends Screen {
+         }
+         preview = player;
+         addRenderableWidget(player);
+-        int belowY = previewTop + previewHeight + 4;
+-        Button signInButton = Ui.button(Component.literal(Lang.tr("Sign In")), previewWidth, () -> {
+-            if (minecraft != null) {
+-                minecraft.gui.setScreen(new AccountScreen(this));
+-            }
+-        });
+-        signInButton.setPosition(previewX, belowY + 12);
+-        signInButton.setTooltip(Ui.tooltip(Lang.tr("Sign in so other Incari players can see your cosmetics")));
+-        signIn = signInButton;
+-        addRenderableWidget(signInButton);
+         addRenderableWidget(new OthersSwitch(previewX, panelY + panelHeight - 8 - 14, previewWidth));
+ 
+         gridX = panelX + SIDEBAR + PADDING;
+@@ -329,11 +316,6 @@ public final class WardrobeScreen extends Screen {
+                 tryOn = card.tryOn();
+             }
+         }
+-        Button signInButton = signIn;
+-        if (signInButton != null) {
+-            signInButton.visible = !wardrobe.shared() && online.status() == Online.Status.SIGNED_OUT;
+-        }
+-
+         // The sidebar's mark, and the lines between the columns.
+         Icons.HANGER.draw(graphics, panelX + 10, panelY + 10, 13, Theme.TEXT);
+         // Spaced out where the word fits beside the mark, closer or cut where it's long (some
+diff --git a/client/src/main/java/incari/client/look/Looks.java b/client/src/main/java/incari/client/look/Looks.java
+index 175d244..c0d3635 100644
+--- a/client/src/main/java/incari/client/look/Looks.java
++++ b/client/src/main/java/incari/client/look/Looks.java
+@@ -11,7 +11,6 @@ import net.minecraft.client.Minecraft;
+ import net.minecraft.client.gui.screens.DirectJoinServerScreen;
+ import net.minecraft.client.gui.screens.DisconnectedScreen;
+ import net.minecraft.client.gui.screens.ManageServerScreen;
+-import net.minecraft.client.gui.screens.PauseScreen;
+ import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+ 
+ /** Puts the client's look on: the skin ({@link Look}) and the edits to the game's screens. */
+@@ -28,7 +27,6 @@ public final class Looks {
+         }
+         started = true;
+         Look.start(minecraft);
+-        ScreenEdits.edit(PauseScreen.class, PauseLook::edit);
+         ScreenEdits.edit(JoinMultiplayerScreen.class, RelayScreen::fitRow);
+         ScreenEdits.edit(ManageServerScreen.class, WispServers::editServerScreen);
+         ScreenEdits.edit(DirectJoinServerScreen.class, DirectJoinVia::edit);
+diff --git a/client/src/main/java/incari/client/look/TitleLook.java b/client/src/main/java/incari/client/look/TitleLook.java
+index be74a1a..da166bb 100644
+--- a/client/src/main/java/incari/client/look/TitleLook.java
++++ b/client/src/main/java/incari/client/look/TitleLook.java
+@@ -1,486 +1,35 @@
+ package incari.client.look;
+ 
+-import incari.client.IncariBuild;
+-import incari.client.cosmetics.Cosmetics;
+-import incari.client.cosmetics.WardrobeScreen;
+-import incari.client.modules.IncariModules;
+-import incari.client.online.AccountScreen;
+-import incari.client.online.IncariOnline;
+-import incari.client.online.UpdateNotice;
+-import incari.client.profile.PlayerName;
+-import incari.client.profile.TitleProfile;
+-import incari.client.settings.IncariSettingsScreen;
+-import incari.client.ui.Icons;
+-import incari.client.ui.Logo;
+-import incari.client.ui.Look;
+-import incari.client.ui.MenuBackdrop;
+-import incari.client.ui.Panels;
+-import incari.client.ui.RoundRects;
+-import incari.client.ui.Theme;
+-import incari.client.ui.Ui;
+-import incari.framework.MenuButton;
+-import incari.framework.lang.Lang;
+-import java.util.ArrayList;
+-import java.util.List;
+ import java.util.function.Consumer;
+-import net.minecraft.SharedConstants;
+-import net.minecraft.client.Minecraft;
+-import net.minecraft.client.gui.Font;
+ import net.minecraft.client.gui.GuiGraphicsExtractor;
+ import net.minecraft.client.gui.components.AbstractWidget;
+-import net.minecraft.client.gui.components.Button;
+-import net.minecraft.client.gui.components.CommonButtons;
+-import net.minecraft.client.gui.components.PlainTextButton;
+-import net.minecraft.client.gui.components.SpriteIconButton;
+-import net.minecraft.client.gui.screens.CreditsAndAttributionScreen;
+ import net.minecraft.client.gui.screens.Screen;
+-import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+-import net.minecraft.client.gui.screens.multiplayer.SafetyScreen;
+-import net.minecraft.client.gui.screens.options.AccessibilityOptionsScreen;
+-import net.minecraft.client.gui.screens.options.LanguageSelectScreen;
+-import net.minecraft.client.gui.screens.options.OptionsScreen;
+-import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
+-import net.minecraft.network.chat.Component;
+-import net.minecraft.network.chat.FontDescription;
+-import net.minecraft.network.chat.Style;
+-import net.minecraft.resources.Identifier;
+-import net.minecraft.util.ARGB;
+-import net.minecraft.util.Util;
+-import org.jspecify.annotations.Nullable;
+ 
+ /**
+- * The title screen in the client's look: the backdrop under a cold tint that deepens toward
+- * the menu, Incari's wordmark over a column of menu buttons on the left, the player on a glass card
+- * on the right, and in Normal, falling snow and the menu rising in as the screen opens.
++ * The title screen stays the game's own vanilla screen: the Minecraft logo with the Incari Edition
++ * subtitle, the game's buttons and the game's panorama. Nothing is drawn over it.
+  *
+- * <p>The game's {@code TitleScreen} stays the screen (the game checks for it by class): two hooks
+- * hand its layout ({@code init}) and its drawing ({@code extractRenderState}) over to this. Realms,
+- * the splash text and the Friends button are left out; Incari plays on its own servers and offline.
+- * Render thread.
++ * <p>Render thread.
+  */
+ public final class TitleLook {
+ 
+-    private static final Identifier WORDMARK_FONT = Identifier.fromNamespaceAndPath("incari", "wordmark");
+-    private static final Style WORDMARK =
+-            Style.EMPTY.withFont(new FontDescription.Resource(WORDMARK_FONT)).withoutShadow();
+-    private static final String NAME = "INCARI";
+-    private static final Component[] LETTERS = new Component[NAME.length()];
+-    private static final Component UPDATE_HINT = Component.literal("GitHub");
+-    private static final Component COPYRIGHT = Component.translatable("title.credits");
+-    private static final String VERSION =
+-            "Incari  ·  Minecraft " + SharedConstants.getCurrentVersion().name();
+-
+-    /** The line under the wordmark, made again only when the language changes (drawn each frame). */
+-    private static @Nullable Component subtitle;
+-
+-    private static @Nullable String subtitleTemplate;
+-
+-    private static final int WORDMARK_HEIGHT = 26;
+-    private static final int LETTER_SPACING = 3;
+-    private static final int ROW = Theme.CONTROL_HEIGHT;
+-    private static final int ROW_GAP = 5;
+-    /** How long the menu takes to rise in, in Normal. */
+-    private static final float RISE_MILLIS = 550.0F;
+-
+-    private static final Snowfall SNOW = new Snowfall();
+-    private static final List<AbstractWidget> RISING = new ArrayList<>();
+-
+-    private static TitleBackdrop backdrop =
+-            (graphics, width, height, a) -> MenuBackdrop.extract(graphics, width, height);
+-    private static @Nullable Screen laidOut;
+-    private static long shownAt;
+-    private static int columnX;
+-    private static int wordmarkY;
+-    private static int cardX;
+-    private static int cardY;
+-    private static int cardWidth;
+-    private static int cardHeight;
+-    private static int modelBottom;
+-    /** Where the small screens' links in the top left corner end; 0 with the card. */
+-    private static int linksRight;
+-    /** The card's Incari Account button, named for the account once signed in. */
+-    private static @Nullable Button account;
+-
+-    private static long accountRevision = -1;
+-    /** The update notice at the top, hidden until the online service names a newer release. */
+-    private static Ui.@Nullable MenuButton update;
+-
+-    private static long updateRevision = -1;
+-
+-    static {
+-        for (int i = 0; i < NAME.length(); i++) {
+-            LETTERS[i] = Component.literal(String.valueOf(NAME.charAt(i))).withStyle(WORDMARK);
+-        }
+-    }
+-
+     private TitleLook() {}
+ 
+-    /** Shows {@code next} behind the title screen from the next frame. */
+-    public static void backdrop(TitleBackdrop next) {
+-        backdrop = next;
+-    }
+-
+     /**
+-     * {@code TitleScreen.init}: lays the title screen out in the client's look, adding its widgets
+-     * with {@code add}. Returns false for the game to lay it out its own way.
++     * {@code TitleScreen.init}: returns false so the game lays the title screen out its own way.
+      */
+-    @SuppressWarnings("ReferenceEquality") // the title screen object, not an equal one
+     public static boolean init(Screen title, Consumer<AbstractWidget> add) {
+-        Minecraft minecraft = Minecraft.getInstance();
+-        Looks.start(minecraft);
+-        if (laidOut != title) {
+-            shownAt = Util.getMillis();
+-        }
+-        laidOut = title;
+-        RISING.clear();
+-        int width = title.width;
+-        int height = title.height;
+-
+-        int columnWidth = Math.clamp(Math.round(width * 0.27F), 124, 168);
+-        columnX = Math.max(14, Math.round(width * 0.07F));
+-        // Incari Settings and modules' own buttons on a row under Multiplayer (the gallery is in there).
+-        List<MenuButton> extra = new ArrayList<>();
+-        extra.add(new MenuButton(
+-                "incari",
+-                IncariSettingsScreen.TITLE.getString(),
+-                "incari",
+-                () -> minecraft.gui.setScreen(new IncariSettingsScreen(minecraft.gui.screen()))));
+-        extra.addAll(IncariModules.system().menuButtons());
+-        int rows = 4;
+-        int block = WORDMARK_HEIGHT + 18 + rows * ROW + (rows - 1) * ROW_GAP;
+-        wordmarkY = Math.max(8, (height - block) / 2 - 6);
+-        int y = wordmarkY + WORDMARK_HEIGHT + 24;
+-
+-        rise(
+-                add,
+-                place(
+-                        Ui.menuButton(
+-                                Component.translatable("menu.singleplayer"),
+-                                Icons.CUBE,
+-                                columnWidth,
+-                                () -> minecraft.gui.setScreen(new SelectWorldScreen(title))),
+-                        columnX,
+-                        y));
+-        y += ROW + ROW_GAP;
+-        Button multiplayer = Ui.menuButton(Component.translatable("menu.multiplayer"), Icons.GLOBE, columnWidth, () -> {
+-            Screen next = minecraft.options.skipMultiplayerWarning
+-                    ? new JoinMultiplayerScreen(title)
+-                    : new SafetyScreen(title);
+-            minecraft.gui.setScreen(next);
+-        });
+-        multiplayer.active = minecraft.allowsMultiplayer();
+-        rise(add, place(multiplayer, columnX, y));
+-        y += ROW + ROW_GAP;
+-        if (!extra.isEmpty()) {
+-            int count = Math.min(3, extra.size());
+-            int each = (columnWidth - (count - 1) * ROW_GAP) / count;
+-            for (int i = 0; i < count; i++) {
+-                MenuButton button = extra.get(i);
+-                int buttonWidth = i == count - 1 ? columnWidth - (count - 1) * (each + ROW_GAP) : each;
+-                rise(
+-                        add,
+-                        place(
+-                                Ui.menuButton(
+-                                        Component.literal(button.label()),
+-                                        MenuIcons.of(button.icon()),
+-                                        buttonWidth,
+-                                        button.action()),
+-                                columnX + i * (each + ROW_GAP),
+-                                y));
+-            }
+-            y += ROW + ROW_GAP;
+-        }
+-        rise(
+-                add,
+-                place(
+-                        Ui.menuButton(
+-                                Component.translatable("menu.options"),
+-                                Icons.GEAR,
+-                                columnWidth,
+-                                () -> minecraft.gui.setScreen(new OptionsScreen(title, minecraft.options))),
+-                        columnX,
+-                        y));
+-
+-        layOutCard(title, add, width, height);
+-
+-        // A newer Incari Client: shown once the online service says so (release builds only).
+-        Ui.MenuButton notice =
+-                Ui.menuButton(Component.empty(), Icons.ARROW, UPDATE_HINT, 0, () -> UpdateNotice.open(title));
+-        notice.visible = false;
+-        update = notice;
+-        updateRevision = -1;
+-        rise(add, notice);
+-
+-        // The game's language and accessibility buttons, small, in the top right corner.
+-        SpriteIconButton language = CommonButtons.language(
+-                ROW,
+-                button -> minecraft.gui.setScreen(
+-                        new LanguageSelectScreen(title, minecraft.options, minecraft.getLanguageManager())),
+-                true);
+-        language.setPosition(width - 2 * ROW - 10, 6);
+-        add.accept(language);
+-        SpriteIconButton accessibility = CommonButtons.accessibility(
+-                ROW, button -> minecraft.gui.setScreen(new AccessibilityOptionsScreen(title, minecraft.options)), true);
+-        accessibility.setPosition(width - ROW - 6, 6);
+-        add.accept(accessibility);
+-
+-        Font font = minecraft.font;
+-        int copyrightWidth = font.width(COPYRIGHT);
+-        add.accept(new PlainTextButton(
+-                width - copyrightWidth - 6,
+-                height - 12,
+-                copyrightWidth,
+-                10,
+-                COPYRIGHT,
+-                button -> minecraft.gui.setScreen(new CreditsAndAttributionScreen(title)),
+-                font));
+-        return true;
+-    }
+-
+-    /** The player card on the right, or on a narrow screen, the profile link in its place. */
+-    private static void layOutCard(Screen title, Consumer<AbstractWidget> add, int width, int height) {
+-        cardWidth = Math.clamp(Math.round(width * 0.2F), 104, 132);
+-        int modelHeight = Math.min(112, Math.round(height * 0.38F));
+-        int modelWidth = modelHeight * 11 / 20;
+-        cardHeight = 12 + 9 + 8 + modelHeight + 8 + 9 + 8 + 3 * ROW + 2 * ROW_GAP + 12;
+-        cardX = width - columnX - cardWidth;
+-        account = null;
+-        linksRight = 0;
+-        if (cardX < columnX + 168 + 24 || cardHeight > height - 40) {
+-            cardWidth = 0;
+-            AbstractWidget profile = TitleProfile.link(title);
+-            AbstractWidget cosmeticsLink = TitleProfile.cosmeticsLink(title);
+-            AbstractWidget accountLink = TitleProfile.accountLink(title);
+-            add.accept(profile);
+-            add.accept(cosmeticsLink);
+-            add.accept(accountLink);
+-            linksRight = Math.max(profile.getRight(), Math.max(cosmeticsLink.getRight(), accountLink.getRight()));
+-            return;
+-        }
+-        cardY = (height - cardHeight) / 2;
+-        int modelTop = cardY + 12 + 9 + 8;
+-        modelBottom = modelTop + modelHeight;
+-        rise(
+-                add,
+-                TitleProfile.playerView(
+-                        title, cardX + (cardWidth - modelWidth) / 2, modelTop, modelWidth, modelHeight, false));
+-        rise(
+-                add,
+-                place(
+-                        Ui.button(
+-                                Component.literal(Lang.tr("Edit Profile")),
+-                                cardWidth - 24,
+-                                () -> TitleProfile.openProfile(title)),
+-                        cardX + 12,
+-                        modelBottom + 8 + 9 + 8));
+-        // Cosmetics (ADR 0061): what the player on this card wears.
+-        rise(
+-                add,
+-                place(
+-                        Ui.button(
+-                                Component.literal(Lang.tr("Cosmetics")),
+-                                cardWidth - 24,
+-                                () -> open(new WardrobeScreen(title))),
+-                        cardX + 12,
+-                        modelBottom + 8 + 9 + 8 + ROW + ROW_GAP));
+-        // Incari accounts (ADR 0058): not a module, so here rather than in the module menu.
+-        Button accountButton = Ui.button(
+-                Component.literal(Lang.tr("Incari Account")), cardWidth - 24, () -> open(new AccountScreen(title)));
+-        account = accountButton;
+-        accountRevision = -1;
+-        rise(add, place(accountButton, cardX + 12, modelBottom + 8 + 9 + 8 + 2 * (ROW + ROW_GAP)));
+-    }
+-
+-    private static void open(Screen screen) {
+-        Minecraft.getInstance().gui.setScreen(screen);
++        return false;
+     }
+ 
+-    /** The account button says who's signed in, kept current as the connection comes and goes. */
+-    private static void refreshAccount() {
+-        Button button = account;
+-        if (button == null) {
+-            return;
+-        }
+-        var online = IncariOnline.service();
+-        long revision = online.revision();
+-        if (revision == accountRevision) {
+-            return;
+-        }
+-        accountRevision = revision;
+-        String name = online.signedIn() ? online.accountName() : null;
+-        button.setMessage(Component.literal(name == null ? Lang.tr("Incari Account") : "Incari: " + name));
+-    }
+-
+-    /**
+-     * The update notice follows what the service last said: centered at the top, between the small
+-     * screens' links on the left and the language and accessibility buttons on the right.
+-     */
+-    private static void refreshUpdate(int width) {
+-        Ui.MenuButton button = update;
+-        if (button == null) {
+-            return;
+-        }
+-        var online = IncariOnline.service();
+-        long revision = online.revision();
+-        if (revision == updateRevision) {
+-            return;
+-        }
+-        updateRevision = revision;
+-        String newer = UpdateNotice.newer(online);
+-        button.visible = newer != null;
+-        if (newer == null) {
+-            return;
+-        }
+-        Component label = Component.literal(
+-                newer.isEmpty()
+-                        ? Lang.tr("A new Incari Client is out")
+-                        : Lang.format("Incari Client %s is out", newer));
+-        // With a changelog, the notice opens it (and the tooltip shows it); without, the repository.
+-        List<String> notes = UpdateNotice.notes(online);
+-        Component hint = notes.isEmpty() ? UPDATE_HINT : Component.literal(Lang.tr("What's new"));
+-        button.setHint(hint);
+-        button.setTooltip(Ui.tooltip(notes.isEmpty() ? Lang.tr("Open Incari Client on GitHub") : whatsNew(notes)));
+-        Font font = Minecraft.getInstance().font;
+-        // The menu button's insets: 8 and the icon (9 + 6) before the label, the hint's gap, 8 after.
+-        int buttonWidth = 8 + 15 + font.width(label) + 14 + font.width(hint) + 8;
+-        button.setMessage(label);
+-        button.setWidth(buttonWidth);
+-        int left = linksRight + 6;
+-        int right = width - 2 * ROW - 16;
+-        button.setPosition(Math.max(left, Math.min((width - buttonWidth) / 2, right - buttonWidth)), 6);
+-    }
+-
+-    /** The tooltip's changelog: each change on its own line, then where pressing leads. */
+-    private static String whatsNew(List<String> notes) {
+-        StringBuilder text = new StringBuilder(Lang.tr("What's new:"));
+-        for (String note : notes) {
+-            text.append("\n\u2022 ").append(note);
+-        }
+-        return text.append("\n\n").append(Lang.tr("Click to get it")).toString();
+-    }
+-
+-    private static AbstractWidget place(AbstractWidget widget, int x, int y) {
+-        widget.setPosition(x, y);
+-        return widget;
+-    }
+-
+-    private static void rise(Consumer<AbstractWidget> add, AbstractWidget widget) {
+-        RISING.add(widget);
+-        add.accept(widget);
+-    }
+-
+-    /** Whether the title screen is laid out in the client's look, so drawn by {@link #extractBehind} and {@link #extractFront}. */
+-    @SuppressWarnings("ReferenceEquality") // the title screen object, not an equal one
++    /** Whether the title screen is drawn by this class: never. */
+     public static boolean active(Screen title) {
+-        return title == laidOut;
+-    }
+-
+-    /** {@code TitleScreen.extractRenderState}, before its widgets: the backdrop, snow, wordmark and card. */
+-    public static void extractBehind(Screen title, GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+-        int width = title.width;
+-        int height = title.height;
+-        boolean normal = Look.normal();
+-        backdrop.extract(graphics, width, height, a);
+-        graphics.fill(0, 0, width, height, normal ? 0x1E101822 : 0x40101822);
+-        RoundRects.fadeRight(graphics, 0, 0, Math.round(width * 0.6F), height, normal ? 0x8C0C131B : 0xB00C131B);
+-        if (normal) {
+-            SNOW.extract(graphics, width, height);
+-        }
+-
+-        float shown = normal ? Math.min(1.0F, (Util.getMillis() - shownAt) / RISE_MILLIS) : 1.0F;
+-        float eased = 1.0F - (1.0F - shown) * (1.0F - shown) * (1.0F - shown);
+-        for (AbstractWidget widget : RISING) {
+-            widget.setAlpha(eased);
+-        }
+-        graphics.pose().pushMatrix();
+-        graphics.pose().translate(0, (1.0F - eased) * 8.0F);
+-        extractWordmark(graphics, eased);
+-        refreshUpdate(width);
+-        if (cardWidth > 0) {
+-            refreshAccount();
+-            if (normal) {
+-                // Normal's glass is light, made for a menu's dark tint; out here it would sit on the
+-                // photo's bright cloud and its white text would wash out.
+-                RoundRects.fill(
+-                        graphics,
+-                        cardX,
+-                        cardY,
+-                        cardWidth,
+-                        cardHeight,
+-                        Theme.PANEL_RADIUS,
+-                        ARGB.multiplyAlpha(0x800C131B, eased));
+-            }
+-            Panels.panel(graphics, cardX, cardY, cardWidth, cardHeight, eased);
+-            Font font = Minecraft.getInstance().font;
+-            graphics.centeredText(
+-                    font,
+-                    incari.client.account.MicrosoftAccounts.account() != null
+-                            ? Lang.tr("MICROSOFT ACCOUNT")
+-                            : Lang.tr("OFFLINE MODE"),
+-                    cardX + cardWidth / 2,
+-                    cardY + 12,
+-                    ARGB.multiplyAlpha(Theme.MUTED, eased));
+-            // In the player's name tag cosmetic, if they wear one (ADR 0061).
+-            Component name = Cosmetics.ownName(PlayerName.name());
+-            graphics.centeredText(
+-                    font, name, cardX + cardWidth / 2, modelBottom + 8, ARGB.multiplyAlpha(Theme.TEXT, eased));
+-        }
+-        graphics.pose().popMatrix();
+-    }
+-
+-    /**
+-     * {@code TitleScreen.extractRenderState}, after its widgets: the version in the bottom left
+-     * corner, a line up where the screen is too narrow for it beside the copyright.
+-     */
+-    public static void extractFront(Screen title, GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+-        Font font = Minecraft.getInstance().font;
+-        int copyrightLeft = title.width - font.width(COPYRIGHT) - 6;
+-        int y = 6 + font.width(VERSION) + Theme.GAP * 2 > copyrightLeft ? title.height - 24 : title.height - 12;
+-        graphics.text(font, VERSION, 6, y, Theme.MUTED, false);
++        return false;
+     }
+ 
+-    /** "CLIENT · 1.2.3" in the player's language. */
+-    @SuppressWarnings("ReferenceEquality") // Lang.tr gives the same instance while the language stays.
+-    private static Component subtitle() {
+-        String template = Lang.tr("CLIENT  ·  %s");
+-        Component made = subtitle;
+-        if (made == null || template != subtitleTemplate) {
+-            made = Component.literal(Lang.fill(template, IncariBuild.VERSION));
+-            subtitle = made;
+-            subtitleTemplate = template;
+-        }
+-        return made;
+-    }
++    /** {@code TitleScreen.extractRenderState}, before its widgets: nothing. */
++    public static void extractBehind(Screen title, GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {}
+ 
+-    /** Incari's mark and INCARI, letter-spaced, and the line under them. */
+-    private static void extractWordmark(GuiGraphicsExtractor graphics, float alpha) {
+-        Font font = Minecraft.getInstance().font;
+-        int color = ARGB.multiplyAlpha(Theme.TEXT, alpha);
+-        if (Look.normal()) {
+-            RoundRects.shadow(
+-                    graphics,
+-                    columnX + 4,
+-                    wordmarkY + 4,
+-                    WORDMARK_HEIGHT - 8,
+-                    WORDMARK_HEIGHT - 8,
+-                    (WORDMARK_HEIGHT - 8) / 2,
+-                    8,
+-                    ARGB.multiplyAlpha(Theme.ACCENT & 0x55FFFFFF, alpha));
+-        }
+-        Logo.draw(graphics, columnX, wordmarkY, WORDMARK_HEIGHT, alpha);
+-        int x = columnX + WORDMARK_HEIGHT + 9;
+-        // The wordmark font's baseline is 7 units down, as every font's is; its capitals stand 13.5 tall.
+-        int letters = wordmarkY + 9;
+-        for (Component letter : LETTERS) {
+-            graphics.text(font, letter, x, letters, color, false);
+-            x += font.width(letter) + LETTER_SPACING;
+-        }
+-        graphics.text(
+-                font,
+-                subtitle(),
+-                columnX + WORDMARK_HEIGHT + 10,
+-                wordmarkY + WORDMARK_HEIGHT - 3,
+-                ARGB.multiplyAlpha(Theme.MUTED, alpha),
+-                false);
+-    }
++    /** {@code TitleScreen.extractRenderState}, after its widgets: nothing. */
++    public static void extractFront(Screen title, GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {}
+ }
+diff --git a/client/src/main/java/incari/client/modules/IncariModules.java b/client/src/main/java/incari/client/modules/IncariModules.java
+index ca91a90..3951544 100644
+--- a/client/src/main/java/incari/client/modules/IncariModules.java
++++ b/client/src/main/java/incari/client/modules/IncariModules.java
+@@ -110,6 +110,22 @@ public final class IncariModules {
+         Minecraft.getInstance().gui.setScreen(new ModuleListScreen(parent, system()));
+     }
+ 
++    /**
++     * KeyboardHandler's Right Shift press with a screen open: opens the module menu over
++     * {@code screen}, unless it's already the menu, a key bind is waiting for a key, or a field
++     * is being typed in. Returns true when the key was taken.
++     */
++    public static boolean openMenuOnKey(Screen screen) {
++        if (screen instanceof ModuleListScreen || capturingKey(screen)) {
++            return false;
++        }
++        if (screen.getFocused() instanceof net.minecraft.client.gui.components.EditBox box && box.canConsumeInput()) {
++            return false;
++        }
++        openMenu(screen);
++        return true;
++    }
++
+     /** Opens {@code module}'s settings over {@code parent}. */
+     public static void openSettings(@Nullable Screen parent, Module module) {
+         Minecraft.getInstance().gui.setScreen(new ModuleSettingsScreen(parent, system(), module));
 diff --git a/client/src/main/java/incari/client/modules/ModuleListScreen.java b/client/src/main/java/incari/client/modules/ModuleListScreen.java
-index 945cfdf..142ecd8 100644
+index 945cfdf..ec3345b 100644
 --- a/client/src/main/java/incari/client/modules/ModuleListScreen.java
 +++ b/client/src/main/java/incari/client/modules/ModuleListScreen.java
-@@ -1,6 +1,7 @@
+@@ -1,10 +1,10 @@
  package incari.client.modules;
  
  import incari.client.cosmetics.WardrobeScreen;
+-import incari.client.ui.GuiPreset;
 +import incari.client.net.ServerVersions;
- import incari.client.ui.GuiPreset;
++import incari.client.profile.TitleProfile;
  import incari.client.ui.Icons;
  import incari.client.ui.Logo;
-@@ -106,7 +107,7 @@ final class ModuleListScreen extends Screen {
+-import incari.client.ui.Look;
+ import incari.client.ui.Panels;
+ import incari.client.ui.RoundRects;
+ import incari.client.ui.ScreenPanels;
+@@ -15,7 +15,6 @@ import incari.framework.Category;
+ import incari.framework.Module;
+ import incari.framework.ModuleSystem;
+ import incari.framework.lang.Lang;
+-import incari.framework.setting.ChoiceSetting;
+ import java.util.ArrayList;
+ import java.util.EnumMap;
+ import java.util.List;
+@@ -105,8 +104,8 @@ final class ModuleListScreen extends Screen {
+         int y = panelY + 34;
          int bottom = panelY + panelHeight - 8 - Theme.CONTROL_HEIGHT;
          // On a short screen (GUI scale 3 or 4 on a small window) the entries close up so the
-         // categories don't run into the Theme, GUI and Profile lines.
+-        // categories don't run into the Theme, GUI and Profile lines.
 -        int step = y + counts.size() * (ENTRY + 2) + ENTRY + 2 <= bottom - 3 * (ENTRY + 2) ? ENTRY + 2 : ENTRY;
-+        int step = y + counts.size() * (ENTRY + 2) + ENTRY + 2 <= bottom - 4 * (ENTRY + 2) ? ENTRY + 2 : ENTRY;
++        // categories don't run into the ViaVersion and Profile lines.
++        int step = y + counts.size() * (ENTRY + 2) + ENTRY + 2 <= bottom - 2 * (ENTRY + 2) ? ENTRY + 2 : ENTRY;
          addRenderableWidget(new Entry(
                  Component.literal(Lang.tr("All")),
                  String.valueOf(listed),
-@@ -130,7 +131,16 @@ final class ModuleListScreen extends Screen {
+@@ -130,29 +129,16 @@ final class ModuleListScreen extends Screen {
                      () -> category == each,
                      () -> choose(each)));
          }
 -        // The theme is the client's, not a module: a line here, like the GUI preset.
-+        // ViaVersion and the theme aren't modules: lines here, like the GUI preset. The ViaVersion
-+        // entry opens the existing Via menu for the current or last server.
-+        addRenderableWidget(new Entry(
+-        Module theme = system.module("theme");
+-        if (theme != null) {
+-            addRenderableWidget(new Entry(
+-                    Component.literal(Lang.tr("Theme")),
+-                    theme.settings().get("preset") instanceof ChoiceSetting<?> preset ? preset.label() : "",
+-                    x,
+-                    bottom - 3 * step,
+-                    entryWidth,
+-                    () -> false,
+-                    () -> IncariModules.openSettings(this, theme)));
+-        }
++        // ViaVersion isn't a module: a line here. It opens the existing Via menu for the current
++        // or last server.
+         addRenderableWidget(new Entry(
+-                Component.literal(Lang.tr("GUI")),
+-                label(Look.preset()),
 +                Component.literal(Lang.tr("ViaVersion")),
 +                ServerVersions.menuLabel(),
-+                x,
-+                bottom - 4 * step,
-+                entryWidth,
-+                () -> false,
+                 x,
+                 bottom - 2 * step,
+                 entryWidth,
+                 () -> false,
+-                () -> {
+-                    Look.set(Look.normal() ? GuiPreset.POTATO : GuiPreset.NORMAL);
+-                    rebuildWidgets();
+-                }));
 +                () -> ServerVersions.openMenu(this)));
-         Module theme = system.module("theme");
-         if (theme != null) {
-             addRenderableWidget(new Entry(
+         addRenderableWidget(new Entry(
+                 Component.literal(Lang.tr("Profile")),
+                 Presets.shownName(system.activeProfile()),
+@@ -167,6 +153,12 @@ final class ModuleListScreen extends Screen {
+ 
+         gridX = panelX + SIDEBAR + PADDING;
+         gridWidth = panelX + panelWidth - PADDING - gridX;
++        // Edit Profile (the name and skin), above the search row at the right.
++        Component profileLabel = Component.literal(Lang.tr("Edit Profile..."));
++        var profile = Ui.menuButton(
++                profileLabel, Icons.PERSON, 24 + font.width(profileLabel) + 10, () -> TitleProfile.openProfile(this));
++        profile.setPosition(gridX + gridWidth - profile.getWidth(), panelY - 28);
++        addRenderableWidget(profile);
+         // The HUD editor, beside the search: the layout is a click from the menu's first view.
+         // Cosmetics (ADR 0061) beside it: what's worn isn't a module, but players look for it here.
+         // Where their words would leave the search too narrow to type in, only their icons show.
+@@ -277,6 +269,8 @@ final class ModuleListScreen extends Screen {
+ 
+     @Override
+     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
++        // The vanilla dark screen backdrop over the menus' photo.
++        graphics.fill(0, 0, width, height, 0xA0000000);
+         // The sidebar's mark, and the line between it and the grid.
+         Logo.draw(graphics, panelX + 11, panelY + 11, 12, 1);
+         int letterX = panelX + 29;
+@@ -325,13 +319,6 @@ final class ModuleListScreen extends Screen {
+         return true;
+     }
+ 
+-    private static String label(GuiPreset preset) {
+-        return switch (preset) {
+-            case POTATO -> Lang.tr("Potato");
+-            case NORMAL -> Lang.tr("Normal");
+-        };
+-    }
+-
+     /** A line in the sidebar: a category, the GUI preset, the profile. */
+     private static final class Entry extends AbstractButton {
+ 
+@@ -399,9 +386,6 @@ final class ModuleListScreen extends Screen {
+                         Theme.RADIUS,
+                         on ? Theme.BUTTON_HOT : Theme.BUTTON);
+             }
+-            if (on) {
+-                RoundRects.fill(graphics, getX(), getY() + 4, 2, getHeight() - 8, 1, Theme.ACCENT);
+-            }
+             Font font = net.minecraft.client.Minecraft.getInstance().font;
+             int textY = getY() + (getHeight() - 7) / 2;
+             graphics.text(font, shownLabel(font), getX() + 7, textY, on ? Theme.TEXT : Theme.MUTED, false);
+@@ -473,7 +457,7 @@ final class ModuleListScreen extends Screen {
+         @Override
+         protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+             boolean on = module.isEnabled();
+-            Panels.card(graphics, getX(), getY(), getWidth(), getHeight(), isHoveredOrFocused(), on, 1.0F);
++            Panels.darkCard(graphics, getX(), getY(), getWidth(), getHeight(), isHoveredOrFocused(), on, 1.0F);
+             // Laid out again when a theme's font has just loaded.
+             wrap(font);
+             graphics.text(font, title, getX() + 8, getY() + 8, Theme.TEXT, false);
 diff --git a/client/src/main/java/incari/client/net/FeaturedServers.java b/client/src/main/java/incari/client/net/FeaturedServers.java
 index 3d3c99e..7e6bbfa 100644
 --- a/client/src/main/java/incari/client/net/FeaturedServers.java
@@ -297,15 +994,15 @@ index 62d086c..3fec6fe 100644
          int learned = VersionRetry.learned(server.ip);
          if (learned >= 0 && ServerVersions.isCompatible(learned)) {
 diff --git a/client/src/main/java/incari/client/net/ServerVersions.java b/client/src/main/java/incari/client/net/ServerVersions.java
-index d2c4cb8..56e9ebd 100644
+index d2c4cb8..ec512d3 100644
 --- a/client/src/main/java/incari/client/net/ServerVersions.java
 +++ b/client/src/main/java/incari/client/net/ServerVersions.java
 @@ -10,6 +10,8 @@ import net.minecraft.client.Minecraft;
  import net.minecraft.client.gui.components.Button;
  import net.minecraft.client.gui.screens.Screen;
  import net.minecraft.client.multiplayer.ServerData;
-+import net.minecraft.client.multiplayer.resolver.ServerAddress;
 +import net.minecraft.client.multiplayer.ServerList;
++import net.minecraft.client.multiplayer.resolver.ServerAddress;
  import net.minecraft.nbt.CompoundTag;
  import net.minecraft.network.chat.Component;
  import org.jspecify.annotations.Nullable;
@@ -510,7 +1207,7 @@ index 84fadde..fc1915d 100644
 +    }
  }
 diff --git a/client/src/main/java/incari/client/net/WispScreen.java b/client/src/main/java/incari/client/net/WispScreen.java
-index a06bcdd..c847f06 100644
+index a06bcdd..8bb04b9 100644
 --- a/client/src/main/java/incari/client/net/WispScreen.java
 +++ b/client/src/main/java/incari/client/net/WispScreen.java
 @@ -18,8 +18,9 @@ import net.minecraft.network.chat.Component;
@@ -534,7 +1231,7 @@ index a06bcdd..c847f06 100644
          this.parent = parent;
          this.on = initial.on();
          this.proxy = initial.proxy();
-@@ -55,7 +56,7 @@ final class WispScreen extends Screen {
+@@ -55,32 +56,34 @@ final class WispScreen extends Screen {
          contents.addChild(new MultiLineTextWidget(
                          Component.literal(
                                  Lang.tr(
@@ -543,14 +1240,17 @@ index a06bcdd..c847f06 100644
                          this.font)
                  .setMaxWidth(Math.min(TEXT_WIDTH, this.width - 20))
                  .setMaxRows(3)
-@@ -66,21 +67,29 @@ final class WispScreen extends Screen {
-                         0,
-                         WIDTH,
-                         Theme.CONTROL_HEIGHT,
+                 .setCentered(true));
+         contents.addChild(CycleButton.onOffBuilder(on)
+-                .create(
+-                        0,
+-                        0,
+-                        WIDTH,
+-                        Theme.CONTROL_HEIGHT,
 -                        Component.literal("Wispcraft"),
-+                        Component.literal("RealJE"),
-                         (button, value) -> on = value));
+-                        (button, value) -> on = value));
 -        contents.addChild(new StringWidget(Component.literal(Lang.tr("Wisp proxy")), this.font));
++                .create(0, 0, WIDTH, Theme.CONTROL_HEIGHT, Component.literal("RealJE"), (button, value) -> on = value));
 +        contents.addChild(new StringWidget(Component.literal(Lang.tr("RealJE relay")), this.font));
          EditBox field = contents.addChild(
 -                Ui.textField(this.font, Component.literal(Lang.tr("Wisp proxy")), WIDTH, MAX_PROXY_LENGTH));
@@ -562,8 +1262,8 @@ index a06bcdd..c847f06 100644
              updateDone();
          });
 +        contents.addChild(new MultiLineTextWidget(
-+                        Component.literal(
-+                                        Lang.tr("Uses our relay by default. Public relays such as anura.pro are blocked."))
++                        Component.literal(Lang.tr(
++                                        "Uses our relay by default. Public relays such as anura.pro are blocked."))
 +                                .withStyle(net.minecraft.ChatFormatting.GRAY),
 +                        this.font)
 +                .setMaxWidth(Math.min(TEXT_WIDTH, this.width - 20))
@@ -577,7 +1277,7 @@ index a06bcdd..c847f06 100644
                      onClose();
                  })
                  .build());
-@@ -97,7 +106,7 @@ final class WispScreen extends Screen {
+@@ -97,7 +100,7 @@ final class WispScreen extends Screen {
          layout.arrangeElements();
      }
  
@@ -586,7 +1286,7 @@ index a06bcdd..c847f06 100644
      private String proxyOrDefault() {
          String typed = proxy.strip();
          return typed.isEmpty() ? WispChoice.DEFAULT_PROXY : typed;
-@@ -106,7 +115,8 @@ final class WispScreen extends Screen {
+@@ -106,7 +109,8 @@ final class WispScreen extends Screen {
      private void updateDone() {
          Button button = done;
          if (button != null) {
@@ -597,22 +1297,20 @@ index a06bcdd..c847f06 100644
      }
  
 diff --git a/client/src/main/java/incari/client/net/WispServers.java b/client/src/main/java/incari/client/net/WispServers.java
-index af0c1a9..f0aa819 100644
+index af0c1a9..1e24e32 100644
 --- a/client/src/main/java/incari/client/net/WispServers.java
 +++ b/client/src/main/java/incari/client/net/WispServers.java
-@@ -23,10 +23,11 @@ import net.minecraft.network.chat.Component;
- import org.jspecify.annotations.Nullable;
+@@ -24,9 +24,10 @@ import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
--/**
+ /**
 - * Wispcraft: joining a Java server through a Wisp proxy ({@code incari.net.wisp}), which opens the
 - * server's TCP port for a page that only has WebSockets. Each server in the list has the choice,
 - * saved with it and set beside its version on the edit-server screen.
-+    /**
-+     * RealJE: joining a Java server through our Wisp relay ({@code incari.net.wisp}), which opens
-+     * the server's TCP port for a page that only has WebSockets. Each server in the list has the
-+     * choice, saved with it and set beside its version on the edit-server screen. A {@code java://}
-+     * address always uses the relay; public relays are blocked.
++ * RealJE: joining a Java server through our Wisp relay ({@code incari.net.wisp}), which opens
++ * the server's TCP port for a page that only has WebSockets. Each server in the list has the
++ * choice, saved with it and set beside its version on the edit-server screen. A {@code java://}
++ * address always uses the relay; public relays are blocked.
   *
   * <p>The connect screen and the server list's pinger say which server they're about to reach
   * ({@link #route}) on their thread; the resolver hook, called next on the same thread, then gives
@@ -706,6 +1404,558 @@ index af0c1a9..f0aa819 100644
 +        return Component.literal(choice.on() ? Lang.tr("RealJE: On") : Lang.tr("RealJE: Off"));
      }
  }
+diff --git a/client/src/main/java/incari/client/online/ChatMenuScreen.java b/client/src/main/java/incari/client/online/ChatMenuScreen.java
+index 011fa11..dbbf58d 100644
+--- a/client/src/main/java/incari/client/online/ChatMenuScreen.java
++++ b/client/src/main/java/incari/client/online/ChatMenuScreen.java
+@@ -231,14 +231,7 @@ public final class ChatMenuScreen extends Screen {
+         int buttonWidth = 120;
+         int x = mainX + (mainWidth - buttonWidth) / 2;
+         int y = signedOutTop() + 46 + signedOutLines().size() * 10 + 6;
+-        if (online.status() == Status.SIGNED_OUT) {
+-            Button signIn = Ui.button(
+-                    Component.literal(Lang.tr("Sign In")),
+-                    buttonWidth,
+-                    () -> minecraft.gui.setScreen(new AccountScreen(this)));
+-            signIn.setPosition(x, y);
+-            addRenderableWidget(signIn);
+-        } else if (online.status() == Status.CONNECTING) {
++        if (online.status() == Status.CONNECTING) {
+             Button retry = Ui.button(Component.literal(Lang.tr("Try Again")), buttonWidth, online::retry);
+             retry.setPosition(x, y);
+             addRenderableWidget(retry);
+@@ -399,15 +392,9 @@ public final class ChatMenuScreen extends Screen {
+         Button blocked = Ui.menuButton(
+                 Component.literal(Lang.tr("Blocked Players")),
+                 Icons.BLOCK,
+-                half,
++                mainWidth - 4 * PAD,
+                 () -> minecraft.gui.setScreen(new BlockedPlayersScreen(this)));
+         addRenderableWidget(place(blocked, mainX + 2 * PAD, y + 128));
+-        Button account = Ui.menuButton(
+-                Component.literal(Lang.tr("Account")),
+-                Icons.PERSON,
+-                half,
+-                () -> minecraft.gui.setScreen(new AccountScreen(this)));
+-        addRenderableWidget(place(account, mainX + 2 * PAD + half + 6, y + 128));
+     }
+ 
+     private static <T extends net.minecraft.client.gui.components.AbstractWidget> T place(T widget, int x, int y) {
+diff --git a/client/src/main/java/incari/client/profile/TitleProfile.java b/client/src/main/java/incari/client/profile/TitleProfile.java
+index 45a6d1d..0043ff9 100644
+--- a/client/src/main/java/incari/client/profile/TitleProfile.java
++++ b/client/src/main/java/incari/client/profile/TitleProfile.java
+@@ -3,7 +3,7 @@ package incari.client.profile;
+ import incari.client.cosmetics.Cosmetics;
+ import incari.client.cosmetics.PlayerPreview;
+ import incari.client.cosmetics.WardrobeScreen;
+-import incari.client.online.AccountScreen;
++import incari.client.modules.IncariModules;
+ import incari.client.skins.OwnSkin;
+ import incari.client.startup.DeferredModels;
+ import incari.framework.lang.Lang;
+@@ -64,41 +64,49 @@ public final class TitleProfile {
+                 bottom = Math.max(bottom, widget.getBottom());
+             }
+         }
+-        int free = title.width - (middle + MENU_HALF_WIDTH);
+-        int modelHeight = Math.min(MAX_MODEL_HEIGHT, bottom - top - NAME_TAG_HEIGHT - 3 * BUTTON_HEIGHT - 4 * GAP);
+-        int modelWidth = modelHeight * 11 / 20;
+-        int buttonWidth = Math.min(100, free - 16);
+-        if (top > bottom || modelHeight < MIN_MODEL_HEIGHT || buttonWidth < 70 || modelWidth > free - 16) {
++        if (top > bottom || title.width < 320) {
++            // A narrow screen gets the link in the top left corner instead of the button.
+             addWidget.accept(link(title));
+-            addWidget.accept(cosmeticsLink(title));
+-            addWidget.accept(accountLink(title));
+-            return;
++        } else {
++            // The big Edit Profile button, under the game's own buttons.
++            addWidget.accept(
++                    Button.builder(Component.literal(Lang.tr("Edit Profile")), button -> open(minecraft, title))
++                            .bounds(middle - 100, bottom + GAP, 200, BUTTON_HEIGHT)
++                            .build());
++        }
++        // Incari's menu button, in the bottom right corner.
++        addWidget.accept(new MenuButton(title));
++    }
++
++    /** The title screen's bottom right menu button: the game's button with the "I" mark on it. */
++    private static final class MenuButton extends Button {
++
++        MenuButton(Screen title) {
++            super(
++                    title.width - 28,
++                    title.height - 40,
++                    20,
++                    20,
++                    Component.literal(Lang.tr("Incari - Modules")),
++                    button -> IncariModules.openMenu(title),
++                    DEFAULT_NARRATION);
++        }
++
++        @Override
++        protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
++            extractDefaultSprite(graphics);
++            int x = getX();
++            int y = getY();
++            int clear = Math.round(a * 255) << 24;
++            // The shadow, one pixel down and right.
++            graphics.fill(x + 4, y + 4, x + 16, y + 8, clear | 0x2B2B2B);
++            graphics.fill(x + 7, y + 8, x + 13, y + 14, clear | 0x2B2B2B);
++            graphics.fill(x + 4, y + 14, x + 16, y + 16, clear | 0x2B2B2B);
++            // The mark: cyan cap, white stem and foot.
++            graphics.fill(x + 5, y + 5, x + 15, y + 7, clear | 0x9BE9FF);
++            graphics.fill(x + 8, y + 7, x + 12, y + 13, clear | 0xFFFFFF);
++            graphics.fill(x + 5, y + 13, x + 15, y + 15, clear | 0xFFFFFF);
+         }
+-        int centre = middle + MENU_HALF_WIDTH + free / 2;
+-        int modelTop = top + NAME_TAG_HEIGHT + GAP;
+-        addWidget.accept(new PlayerView(
+-                centre - modelWidth / 2, modelTop, modelWidth, modelHeight, true, () -> open(minecraft, title)));
+-        addWidget.accept(Button.builder(Component.literal(Lang.tr("Edit Profile")), button -> open(minecraft, title))
+-                .bounds(centre - buttonWidth / 2, modelTop + modelHeight + GAP, buttonWidth, BUTTON_HEIGHT)
+-                .build());
+-        addWidget.accept(Button.builder(
+-                        Component.literal(Lang.tr("Cosmetics")),
+-                        button -> minecraft.gui.setScreen(new WardrobeScreen(title)))
+-                .bounds(
+-                        centre - buttonWidth / 2,
+-                        modelTop + modelHeight + 2 * GAP + BUTTON_HEIGHT,
+-                        buttonWidth,
+-                        BUTTON_HEIGHT)
+-                .build());
+-        addWidget.accept(Button.builder(
+-                        Component.literal(Lang.tr("Incari Account")),
+-                        button -> minecraft.gui.setScreen(new AccountScreen(title)))
+-                .bounds(
+-                        centre - buttonWidth / 2,
+-                        modelTop + modelHeight + 3 * GAP + 2 * BUTTON_HEIGHT,
+-                        buttonWidth,
+-                        BUTTON_HEIGHT)
+-                .build());
+     }
+ 
+     /**
+@@ -141,20 +149,6 @@ public final class TitleProfile {
+                 minecraft.font);
+     }
+ 
+-    /** The small screens' Incari Account link, under {@link #cosmeticsLink}. */
+-    public static PlainTextButton accountLink(Screen title) {
+-        Minecraft minecraft = Minecraft.getInstance();
+-        Component text = Component.literal(Lang.tr("Incari Account"));
+-        return new PlainTextButton(
+-                2,
+-                24,
+-                minecraft.font.width(text),
+-                10,
+-                text,
+-                button -> minecraft.gui.setScreen(new AccountScreen(title)),
+-                minecraft.font);
+-    }
+-
+     /** The player's model and name tag. */
+     private static final class PlayerView extends AbstractWidget {
+         /** The model's height in blocks, and how much of the widget's height it fills. */
+diff --git a/client/src/main/java/incari/client/settings/IncariSettingsScreen.java b/client/src/main/java/incari/client/settings/IncariSettingsScreen.java
+index 370ead1..094b2b2 100644
+--- a/client/src/main/java/incari/client/settings/IncariSettingsScreen.java
++++ b/client/src/main/java/incari/client/settings/IncariSettingsScreen.java
+@@ -4,7 +4,6 @@ import incari.client.IncariBuild;
+ import incari.client.cosmetics.WardrobeScreen;
+ import incari.client.modules.IncariModules;
+ import incari.client.modules.ModuleScreenshots;
+-import incari.client.online.AccountScreen;
+ import incari.client.online.ChatMenu;
+ import incari.client.online.IncariOnline;
+ import incari.client.recorder.RecorderScreen;
+@@ -15,8 +14,6 @@ import incari.client.ui.ListScreen;
+ import incari.client.ui.Theme;
+ import incari.client.ui.Ui;
+ import incari.framework.lang.Lang;
+-import incari.framework.online.Online;
+-import incari.online.OnlineService;
+ import java.util.ArrayList;
+ import java.util.List;
+ import net.minecraft.client.gui.GuiGraphicsExtractor;
+@@ -91,13 +88,6 @@ public final class IncariSettingsScreen extends ListScreen {
+         tiles.add(tile(Icons.CHAT, Lang.tr("Incari Chat"), Lang.tr("Friends and messages with Incari players."), () -> {
+             ChatMenu.open(this);
+         }));
+-        tiles.add(Ui.tile(
+-                Icons.PERSON,
+-                Component.literal(Lang.tr("Incari Account")),
+-                () -> IncariOnline.service().status() == Online.Status.SIGNED_IN
+-                        ? Lang.tr("Signed in. Manage your account.")
+-                        : Lang.tr("Sign in to chat, add friends and save cosmetics."),
+-                () -> minecraft.gui.setScreen(new AccountScreen(this))));
+         // Two to a row.
+         for (int i = 0; i < tiles.size(); i += 2) {
+             rows.add(list.across(tiles.subList(i, Math.min(i + 2, tiles.size()))));
+@@ -114,7 +104,6 @@ public final class IncariSettingsScreen extends ListScreen {
+                 Lang.tr("Show Incari badges"),
+                 Lang.tr("Incari's badge beside other signed-in Incari players' names."),
+                 ClientSettings.SHOW_BADGES));
+-        rows.add(showMyBadge(list));
+         rows.add(toggle(
+                 list,
+                 Lang.tr("Auto reconnect"),
+@@ -142,29 +131,6 @@ public final class IncariSettingsScreen extends ListScreen {
+         return list.row(Component.literal(label), tooltip, List.of(button), () -> button.setValue(flag.get()));
+     }
+ 
+-    /** The account's badge setting (ADR 0062): kept by the service, so only while signed in. */
+-    private ControlList.Row showMyBadge(ControlList list) {
+-        OnlineService online = IncariOnline.service();
+-        var button = Ui.toggle(
+-                Component.literal(Lang.tr("Show others I use Incari")),
+-                online.showsBadge(),
+-                Theme.CONTROL_WIDTH / 2,
+-                on -> {
+-                    online.setShowBadge(on, result -> revision++);
+-                });
+-        Runnable refresh = () -> {
+-            button.active = online.status() == Online.Status.SIGNED_IN;
+-            button.setValue(online.showsBadge());
+-        };
+-        refresh.run();
+-        return list.row(
+-                Component.literal(Lang.tr("Show others I use Incari")),
+-                Lang.tr(
+-                        "Shows Incari's badge beside your name to other Incari players. Needs an Incari account. Turning it off doesn't hide you from friends or messages."),
+-                List.of(button),
+-                refresh);
+-    }
+-
+     @Override
+     protected long revision() {
+         return revision
+diff --git a/client/src/main/java/incari/client/ui/Look.java b/client/src/main/java/incari/client/ui/Look.java
+index d5dd9ef..a5c1c3f 100644
+--- a/client/src/main/java/incari/client/ui/Look.java
++++ b/client/src/main/java/incari/client/ui/Look.java
+@@ -40,17 +40,18 @@ public final class Look {
+         Path path = minecraft.gameDirectory.toPath().resolve("incari").resolve(FILE);
+         file = path;
+         preset = read(path);
+-        Skins.use(FrostSkin.INSTANCE);
+-        LOGGER.info("Look: Frost, {} preset", preset.name().toLowerCase(Locale.ROOT));
++        // The game's own GUI: the vanilla look, with no skin over it.
++        Skins.use(null);
++        LOGGER.info("Look: vanilla");
+     }
+ 
+     public static GuiPreset preset() {
+         return preset;
+     }
+ 
+-    /** Whether the GUI's costly effects are on: blur, animation, light sweeps. */
++    /** Whether the GUI's costly effects are on: never, in the vanilla look. */
+     public static boolean normal() {
+-        return preset == GuiPreset.NORMAL;
++        return false;
+     }
+ 
+     /** Switches to {@code chosen} from the next frame, and saves it. */
+@@ -74,7 +75,7 @@ public final class Look {
+      * sets the HUD apart from the world. It keeps the cost down itself ({@code BackdropCache}).
+      */
+     public static void frost(boolean on) {
+-        frosted = on;
++        frosted = false;
+     }
+ 
+     /**
+@@ -83,7 +84,7 @@ public final class Look {
+      * the game's blur off.
+      */
+     public static int blurRadius(int option) {
+-        return normal() || frosted ? Math.max(option, NORMAL_BLUR) : option;
++        return option;
+     }
+ 
+     private static GuiPreset read(Path path) {
+diff --git a/client/src/main/java/incari/client/ui/Panels.java b/client/src/main/java/incari/client/ui/Panels.java
+index 7542bb0..9e102f0 100644
+--- a/client/src/main/java/incari/client/ui/Panels.java
++++ b/client/src/main/java/incari/client/ui/Panels.java
+@@ -3,36 +3,22 @@ package incari.client.ui;
+ import net.minecraft.client.gui.GuiGraphicsExtractor;
+ 
+ /**
+- * The look's panels and the color arithmetic its parts share: glass panels for the client's own
+- * screens and cards, drawn as the skin draws the game's popups. Render thread; nothing allocates.
++ * The panels and the color arithmetic the client's own screens share, in the vanilla Minecraft
++ * look: opaque gray boxes with a light top and left edge, a dark bottom and right edge, and a black
++ * outline. Render thread; nothing allocates.
+  */
+ public final class Panels {
+ 
+     private Panels() {}
+ 
+-    /** A panel: glass with an edge and, in Normal, a soft shadow below. */
++    /** A panel: an opaque gray box with the game's beveled edge. */
+     public static void panel(GuiGraphicsExtractor graphics, int x, int y, int width, int height, float fade) {
+-        boolean normal = Look.normal();
+-        RoundRects.box(
+-                graphics,
+-                x,
+-                y,
+-                width,
+-                height,
+-                Theme.PANEL_RADIUS,
+-                alpha(normal ? Theme.GLASS : Theme.GLASS_SOLID, fade),
+-                alpha(normal ? Theme.GLASS_EDGE : Theme.GLASS_EDGE_SOLID, fade),
+-                normal ? 6 : 0,
+-                2,
+-                alpha(0x40081420, fade));
++        box(graphics, x, y, width, height, 0xFF444444, 0xFF9A9A9A, 0xFF505050, fade);
+     }
+ 
+-    /**
+-     * Blurs everything drawn before this stratum (the world, the HUD), at most once a frame: a
+-     * screen that frosts its backdrop in either preset ({@link Look#frost}).
+-     */
++    /** Blurs what's under this stratum: not used in the vanilla look. */
+     public static void blurBehind(GuiGraphicsExtractor graphics) {
+-        FrostSkin.blur(graphics);
++        // No blur in the vanilla look.
+     }
+ 
+     /** {@code argb} with its alpha scaled by {@code fade}. */
+@@ -69,61 +55,71 @@ public final class Panels {
+     public static final int SWITCH_HEIGHT = 10;
+ 
+     /**
+-     * An on/off switch at ({@code x}, {@code y}): an ice-blue track with a dark knob at the right
+-     * when on, a faint one with a grey knob at the left when off. In Normal the knob slides.
++     * An on/off switch at ({@code x}, {@code y}): a black-outlined dark box with a light knob on
++     * the left when off and on the right when on, as the game's own controls are drawn.
+      */
+     public static void toggle(GuiGraphicsExtractor graphics, int x, int y, boolean on, float fade) {
+-        float t = Motion.ease(Motion.key(x, y, SWITCH_WIDTH, -SWITCH_HEIGHT), on ? 1 : 0);
+-        int track = mix(0x2EFFFFFF, Theme.ACCENT, t);
+-        RoundRects.fill(graphics, x, y, SWITCH_WIDTH, SWITCH_HEIGHT, SWITCH_HEIGHT / 2, alpha(track, fade));
+-        int knob = SWITCH_HEIGHT - 2;
+-        int knobX = x + 1 + Math.round(t * (SWITCH_WIDTH - 2 - knob));
+-        RoundRects.fill(graphics, knobX, y + 1, knob, knob, knob / 2, alpha(mix(0xFFC9D1D9, 0xFF0D2233, t), fade));
++        graphics.fill(x - 1, y - 1, x + SWITCH_WIDTH + 1, y + SWITCH_HEIGHT + 1, alpha(0xFF000000, fade));
++        graphics.fill(x, y, x + SWITCH_WIDTH, y + SWITCH_HEIGHT, alpha(0xFF3F3F3F, fade));
++        int knob = 6;
++        int knobX = on ? x + SWITCH_WIDTH - knob - 2 : x + 2;
++        graphics.fill(knobX, y + 1, knobX + knob, y + SWITCH_HEIGHT - 1, alpha(0xFFC6C6C6, fade));
+     }
+ 
+     /**
+-     * A card: a button-like glass tile that lights toward the pointer, edged in the accent while
+-     * {@code on}; in Normal, a glow under the pointer.
++     * A card: an opaque vanilla gray tile with the game's beveled edge; the edge turns white while
++     * {@code on}.
+      */
+     public static void card(
+             GuiGraphicsExtractor graphics, int x, int y, int width, int height, boolean hot, boolean on, float fade) {
+-        float t = Motion.ease(Motion.key(x, y, width, height), hot ? 1 : 0);
+-        boolean normal = Look.normal();
+-        int edge = on ? Theme.ACCENT & 0x8CFFFFFF : normal ? Theme.GLASS_EDGE : Theme.GLASS_EDGE_SOLID;
+-        if (!normal && hot) {
+-            edge = Theme.ACCENT;
+-        }
+-        RoundRects.box(
++        box(
+                 graphics,
+                 x,
+                 y,
+                 width,
+                 height,
+-                Theme.RADIUS + 1,
+-                alpha(mix(Theme.BUTTON, Theme.BUTTON_HOT, t * 0.7F), fade),
+-                alpha(edge, fade),
+-                normal && t > 0 ? Theme.GLOW : 0,
+-                0,
+-                alpha(Theme.ACCENT, 0.22F * t * fade));
++                hot ? 0xFF7E7E7E : 0xFF6F6F6F,
++                on ? 0xFFFFFFFF : 0xFF9A9A9A,
++                0xFF505050,
++                fade);
+     }
+ 
+-    /**
+-     * A dark panel, for what must read over a bright world in either preset: a container's slots and
+-     * labels. Edged and shadowed like {@link #panel}.
+-     */
+-    public static void darkPanel(GuiGraphicsExtractor graphics, int x, int y, int width, int height, float fade) {
+-        boolean normal = Look.normal();
+-        RoundRects.box(
++    /** {@link #card} in the darker gray of the module menu's cards. */
++    public static void darkCard(
++            GuiGraphicsExtractor graphics, int x, int y, int width, int height, boolean hot, boolean on, float fade) {
++        box(
+                 graphics,
+                 x,
+                 y,
+                 width,
+                 height,
+-                Theme.PANEL_RADIUS,
+-                alpha(normal ? 0xC21A2129 : Theme.GLASS_SOLID, fade),
+-                alpha(normal ? Theme.GLASS_EDGE : Theme.GLASS_EDGE_SOLID, fade),
+-                normal ? 6 : 0,
+-                2,
+-                alpha(0x40081420, fade));
++                hot ? 0xFF4E4E4E : 0xFF444444,
++                on ? 0xFFFFFFFF : 0xFF9A9A9A,
++                0xFF505050,
++                fade);
++    }
++
++    /** A dark panel, for what must read over a bright world. */
++    public static void darkPanel(GuiGraphicsExtractor graphics, int x, int y, int width, int height, float fade) {
++        box(graphics, x, y, width, height, 0xFF444444, 0xFF9A9A9A, 0xFF505050, fade);
++    }
++
++    /** A vanilla-style beveled box: black outline, light top and left edge, dark bottom and right edge. */
++    private static void box(
++            GuiGraphicsExtractor graphics,
++            int x,
++            int y,
++            int width,
++            int height,
++            int fill,
++            int light,
++            int dark,
++            float fade) {
++        graphics.fill(x - 1, y - 1, x + width + 1, y + height + 1, alpha(0xFF000000, fade));
++        graphics.fill(x, y, x + width, y + height, alpha(fill, fade));
++        graphics.fill(x, y, x + width, y + 1, alpha(light, fade));
++        graphics.fill(x, y, x + 1, y + height, alpha(light, fade));
++        graphics.fill(x, y + height - 1, x + width, y + height, alpha(dark, fade));
++        graphics.fill(x + width - 1, y, x + width, y + height, alpha(dark, fade));
+     }
+ }
+diff --git a/client/src/main/java/incari/client/ui/Theme.java b/client/src/main/java/incari/client/ui/Theme.java
+index fb5acce..9a49c70 100644
+--- a/client/src/main/java/incari/client/ui/Theme.java
++++ b/client/src/main/java/incari/client/ui/Theme.java
+@@ -25,73 +25,67 @@ public final class Theme {
+     public static int TEXT = 0xFFFFFFFF;
+ 
+     /** Secondary text: descriptions, what's off. */
+-    public static int MUTED = 0xFFB4BDC6;
++    public static int MUTED = 0xFFB8B8B8;
+ 
+     /** The accent: what's on, what's chosen, what's being edited. */
+-    public static int ACCENT = 0xFFA9DCFF;
++    public static int ACCENT = 0xFFFFFFFF;
+ 
+     /** Good news. */
+-    public static int POSITIVE = 0xFF8FE3B0;
++    public static int POSITIVE = 0xFF55FF55;
+ 
+     /** Worth a look. */
+-    public static int WARNING = 0xFFFFD08A;
++    public static int WARNING = 0xFFFFAA00;
+ 
+     /** Bad news. */
+-    public static int NEGATIVE = 0xFFFF8F8F;
++    public static int NEGATIVE = 0xFFFF5555;
+ 
+-    /** A panel behind text: the HUD's tinted glass (never blurred, so the frame costs nothing more). */
+-    public static int BACKGROUND = 0x6B283442;
++    /** A panel behind text: the HUD's tinted dark fill. */
++    public static int BACKGROUND = 0x90000000;
+ 
+-    /** A panel in Normal: white glass over the blurred backdrop. */
+-    public static int GLASS = 0x2EFFFFFF;
++    /** A panel: opaque vanilla gray. */
++    public static int GLASS = 0xFF444444;
+ 
+-    /** A panel in Potato: solid enough to read over an unblurred world. */
+-    public static int GLASS_SOLID = 0xDB242A32;
++    /** A panel: opaque vanilla gray. */
++    public static int GLASS_SOLID = 0xFF444444;
+ 
+-    /** A panel's edge, catching the light. */
+-    public static int GLASS_EDGE = 0x4DFFFFFF;
++    /** A panel's light edge. */
++    public static int GLASS_EDGE = 0xFF9A9A9A;
+ 
+-    /** A panel's edge in Potato. */
+-    public static int GLASS_EDGE_SOLID = 0x24FFFFFF;
++    /** A panel's light edge. */
++    public static int GLASS_EDGE_SOLID = 0xFF9A9A9A;
+ 
+-    /** A button at rest, over either preset's backdrop. */
+-    public static int BUTTON = 0x1FFFFFFF;
++    /** A button at rest. */
++    public static int BUTTON = 0xFF545454;
+ 
+-    /** A button under the pointer or focused. */
+-    public static int BUTTON_HOT = 0x47FFFFFF;
++    /** A button under the pointer or chosen. */
++    public static int BUTTON_HOT = 0xFF6F6F6F;
+ 
+     /** A button that can't be pressed. */
+-    public static int BUTTON_OFF = 0x0DFFFFFF;
++    public static int BUTTON_OFF = 0xFF3A3A3A;
+ 
+-    /** A text field's well, darker than the glass so typing stands out. */
+-    public static int FIELD = 0x59101820;
++    /** A text field's well, black as the game's. */
++    public static int FIELD = 0xFF000000;
+ 
+     /** A tooltip, popup or menu over everything else. */
+-    public static int FLOATING = 0xEB18202A;
++    public static int FLOATING = 0xF0101010;
+ 
+-    /**
+-     * The backdrop's cold tint over the blurred world or panorama (Normal), top and bottom: dark
+-     * enough that white text on the glass still reads over snow, sky or a lit room.
+-     */
+-    public static int TINT_TOP = 0x8C182433;
++    /** The backdrop's dark tint, top and bottom. */
++    public static int TINT_TOP = 0x80000000;
+ 
+-    public static int TINT_BOTTOM = 0xB3101822;
++    public static int TINT_BOTTOM = 0xB0000000;
+ 
+-    /** The backdrop's tint in Potato, heavier: there's no blur to quiet the world behind. */
+-    public static int TINT_TOP_SOLID = 0xC2141B24;
++    /** The backdrop's dark tint, top and bottom. */
++    public static int TINT_TOP_SOLID = 0xC0000000;
+ 
+-    public static int TINT_BOTTOM_SOLID = 0xDE0E131A;
++    public static int TINT_BOTTOM_SOLID = 0xDE000000;
+ 
+-    /**
+-     * The HUD editor's tint over its blurred backdrop, top and bottom: lighter than a menu's, so the
+-     * world and the game's HUD can still be made out around what's being placed.
+-     */
+-    public static int EDITOR_TINT_TOP = 0x26101822;
++    /** The HUD editor's tint, top and bottom. */
++    public static int EDITOR_TINT_TOP = 0x30000000;
+ 
+-    public static int EDITOR_TINT_BOTTOM = 0x4D101822;
++    public static int EDITOR_TINT_BOTTOM = 0x60000000;
+ 
+     /** Text on an accent fill: a chosen element's name tag. */
+-    public static int ON_ACCENT = 0xFF0D2233;
++    public static int ON_ACCENT = 0xFF000000;
+ 
+     /** Whether HUD text has a drop shadow, as the game's HUD text does. */
+     public static final boolean HUD_TEXT_SHADOW = true;
+@@ -123,10 +117,10 @@ public final class Theme {
+     public static final int LINE_GAP = 4;
+ 
+     /** A control's corner radius: buttons, fields, sliders. */
+-    public static int RADIUS = 3;
++    public static int RADIUS = 0;
+ 
+     /** A panel's corner radius. */
+-    public static int PANEL_RADIUS = 5;
++    public static int PANEL_RADIUS = 0;
+ 
+     /** How far a hovered control's glow spreads, in Normal. */
+     public static final int GLOW = 4;
 diff --git a/client/src/main/java/net/minecraft/client/multiplayer/resolver/ServerAddress.java b/client/src/main/java/net/minecraft/client/multiplayer/resolver/ServerAddress.java
 index ed0d610..a8a86ae 100644
 --- a/client/src/main/java/net/minecraft/client/multiplayer/resolver/ServerAddress.java
@@ -809,6 +2059,32 @@ index 6edfc01..b69849c 100644
  
  # The experimental Rust build (ADR 0068): Horizon's browser port at this commit, fetched into
  # work/horizon and never committed, with rust/mods applied by horizon-mixins at its pinned commit
+diff --git a/patches/gui/0209-open-the-module-menu-with-right-shift-on-any-screen.patch b/patches/gui/0209-open-the-module-menu-with-right-shift-on-any-screen.patch
+new file mode 100644
+index 0000000..af0ca6d
+--- /dev/null
++++ b/patches/gui/0209-open-the-module-menu-with-right-shift-on-any-screen.patch
+@@ -0,0 +1,20 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: koolaidguyhey <tamojit.sarkar21@gmail.com>
++Date: Sat, 26 Dec 2026 11:33:47 -0600
++Subject: [PATCH] gui: Open the module menu with Right Shift on any screen
++
++Signed-off-by: koolaidguyhey <tamojit.sarkar21@gmail.com>
++
++diff --git a/src/main/java/net/minecraft/client/KeyboardHandler.java b/src/main/java/net/minecraft/client/KeyboardHandler.java
++index 956f6bde0ef67489896c5b30f1fb8bcd772de6f0..263b8fcd87a5fee221f8cca2f5b953b98f6cea83 100644
++--- a/src/main/java/net/minecraft/client/KeyboardHandler.java
+++++ b/src/main/java/net/minecraft/client/KeyboardHandler.java
++@@ -455,2 +455,8 @@
++             Screen screen = this.minecraft.gui.screen();
+++            // Incari start: Right Shift opens the module menu on any screen (ModuleListScreen)
+++            if (action == 1 && event.key() == 229 && screen != null
+++                    && incari.client.modules.IncariModules.openMenuOnKey(screen)) {
+++                return;
+++            }
+++            // Incari end
++             if (screen != null) {
 diff --git a/patches/multiplayer/0208-show-a-hint-for-java-and-wss-server-addresses.patch b/patches/multiplayer/0208-show-a-hint-for-java-and-wss-server-addresses.patch
 new file mode 100644
 index 0000000..d253783
