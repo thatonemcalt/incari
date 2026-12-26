@@ -17,13 +17,13 @@
  "files": [
   {
    "path": "incari.wasm-runtime.js",
-   "size": 18455,
-   "sha256": "9b124fe3ac75de9758234a4a944e9001d9b1d14cf096b48e110d8198af19069f"
+   "size": 18389,
+   "sha256": "d81c1f2df55a6bf5a2806346907000a06743542db279d80e49ceea6f87ef7406"
   },
   {
    "path": "incari-fast.wasm",
-   "size": 38088588,
-   "sha256": "c219c10ae7b315b50b78d5be7d5a4ac6903c5235a9a82069eb3a4619b292f679"
+   "size": 69539571,
+   "sha256": "03a499df96430a413434c2c0bf629316aeee1033ca440724fbafbd4c44f2e02f"
   },
   {
    "path": "mesher.wasm",
